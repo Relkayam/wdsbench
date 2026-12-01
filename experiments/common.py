@@ -2,12 +2,13 @@ import sys
 sys.path.insert(0, ".")
 import numpy as np
 from wdsbench.demand import BASE_RESIDENTIAL, ARCHETYPES, modify, random_params
-from wdsbench.system import MEKOROT_STATION
+from wdsbench.system import REFERENCE_STATION
 
 RV_GRID = [0.05, 0.075, 0.1, 0.125, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.75, 1.0, 1.5, 2.0]
-QBAR_BASE = 500.0                      # m3/h -> PCR = 1400/500 = 2.8
+PCR_BASE = 2.8
+QBAR_BASE = REFERENCE_STATION.Qmax / PCR_BASE      # m3/h (about 275 m3/h)
 N_REAL = 5
-ALL_METHODS = ["TF", "TF50", "TV", "TL", "OPT", "MPC", "DDQN"]
+CORE = ["LC", "PRL", "OPT", "MPC"]
 
 SHAPE_VARIANTS = (
     [("amplitude", f, dict(amp_factor=f)) for f in [0.05, 0.1, 0.2, 0.4, 1.0, 3.0]] +
@@ -15,3 +16,12 @@ SHAPE_VARIANTS = (
     [("spread", f, dict(sigma_factor=f)) for f in [0.5, 0.75, 1.0, 1.5, 2.0]] +
     [("skewness", a, dict(alpha_value=a)) for a in [-3.0, -1.5, 0.0, 1.5, 3.0]]
 )
+
+
+def random_set(n=150, seed=7):
+    rng = np.random.default_rng(seed)
+    return [random_params(rng) for _ in range(n)]
+
+
+def procs():
+    return int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 2

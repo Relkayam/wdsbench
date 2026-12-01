@@ -1,23 +1,15 @@
 """
-Control methods.
+Operating strategies. All of them act through the same simulator and protection layer.
 
-Rule-based methods implement the three variants of the Mekorot local
-"triangle" operation (תפעול משולשים, Mekorot, March 2025):
-
-  TF  - triangles with fixed min/max levels (slides 5, 8-9): pumps start when
-        the level falls to the minimum level and stop at the maximum level.
-        In the source example the full pump combination is used.
-  TV  - triangles with variable levels (slide 6): different min/max bands for
-        peak (low band) and off-peak (high band) periods.
-  TL  - triangles with linear levels (slide 7): min/max set points move
-        linearly, reaching the minimum at the end of the peak period and the
-        maximum at the start of the next peak period; minimum run/stop times
-        are added, as suggested on the slide.
-
-Optimisation-based methods:
-  MILP - perfect-information weekly mixed-integer linear programme (benchmark).
-  MPC  - rolling-horizon MILP with imperfect demand forecasts.
-  DDQN - Double Deep Q-Network policy (see ddqn.py).
+  LC   - conventional level control: pumps start at a low level and stop at the maximum
+         level (the on/off level switching used in most local pumping-station controllers,
+         e.g. the controls of the EPANET Net1 example network).
+  PRL  - Peak-Ready Level rule (this study): level control with a time-varying minimum
+         level computed off-line from the expected (SGD) demand pattern, the tariff
+         calendar and the flow of the most efficient pump combination.
+  OPT  - perfect-information optimum of the weekly scheduling problem (MILP formulation,
+         solved exactly by dynamic programming; see dp.py and solve_schedule below).
+  MPC  - rolling-horizon optimisation with imperfect demand forecasts.
 """
 from __future__ import annotations
 
@@ -52,10 +44,11 @@ def _staged_k(Q, required):
 
 
 # ---------------------------------------------------------------------------
-# Triangle operation - fixed levels (TF)
+# Conventional level control (LC)
 # ---------------------------------------------------------------------------
-class TriangleFixed(Policy):
-    name = "TF"
+class LevelControl(Policy):
+    """Conventional on/off level control (fixed start and stop levels)."""
+    name = "LC"
 
     def __init__(self, beta_min: float = 0.10, k_mode: str = "full"):
         self.beta_min = beta_min      # start level as a fraction of usable storage
@@ -90,109 +83,89 @@ class TriangleFixed(Policy):
 
 
 # ---------------------------------------------------------------------------
-# Triangle operation - variable levels (TV)
+# Peak-Ready Level rule (PRL)
 # ---------------------------------------------------------------------------
-class TriangleVariable(Policy):
-    name = "TV"
+def peak_ready_curve(Dhat, is_peak, Q1, Vmin, Vmax, floor, margin=0.10):
+    """Backward recursion for the lowest level from which the station, running its most
+    efficient combination (flow Q1) only in off-peak periods, can still supply the expected
+    demand Dhat without pumping during peak periods and without falling below `floor`.
 
-    def __init__(self, beta_min: float = 0.10, band: float = 0.25, k_mode: str = "full"):
-        self.beta_min, self.band, self.k_mode = beta_min, band, k_mode
-
-    def reset(self, scn):
-        super().reset(scn)
-        r = scn.reservoir
-        Vu = r.V_usable
-        self.peak_lo = r.Vmin + self.beta_min * Vu
-        self.peak_hi = r.Vmin + min(self.beta_min + self.band, 1.0) * Vu
-        self.off_lo = r.Vmax - self.band * Vu
-        self.off_hi = r.Vmax
-        self.on = False
-        self.Q = np.asarray(scn.station.Q, float)
-
-    def act(self, s, V, k_prev):
-        D = self.scn.demand[s]
-        peak = self.scn.tariff.is_peak[s]
-        lo, hi = (self.peak_lo, self.peak_hi) if peak else (self.off_lo, self.off_hi)
-        if V <= lo + 1e-9:
-            self.on = True
-        if V >= hi - 1e-9:
-            self.on = False
-        if not self.on:
-            return 0
-        k = len(self.Q) - 1 if self.k_mode == "full" else _staged_k(self.Q, 1.25 * D)
-        if V + (self.Q[k] - D) * DT_H >= hi:
-            self.on = False
-            while k > 0 and V + (self.Q[k] - D) * DT_H > hi:
-                k -= 1
-        return k
-
-
-# ---------------------------------------------------------------------------
-# Triangle operation - linear levels (TL)
-# ---------------------------------------------------------------------------
-def linear_target(is_peak: np.ndarray, Vlow: float, Vhigh: float, V0: float) -> np.ndarray:
-    """Piecewise-linear level target: Vhigh at the start of every peak window,
-    Vlow at its end, rising linearly to Vhigh over the following off-peak period.
-    If no further peak exists, the target rises to Vhigh by the end of the horizon."""
-    n = len(is_peak)
+    In peak steps   : L[s] = L[s+1] + Dhat[s](1+margin) dt   (water must already be stored)
+    In off-peak steps: L[s] = max(floor, L[s+1] - (Q1 - Dhat[s]) dt)
+    The curve is capped at Vmax; where the cap binds, peak pumping cannot be avoided.
+    The week is treated as cyclic (two backward passes)."""
+    n = len(Dhat)
     L = np.empty(n + 1)
-    # identify peak windows
-    starts = [s for s in range(n) if is_peak[s] and (s == 0 or not is_peak[s - 1])]
-    ends = [s for s in range(n) if is_peak[s] and (s == n - 1 or not is_peak[s + 1])]
-    ends = [e + 1 for e in ends]          # exclusive
-    anchors = [(0, V0)]
-    for a, b in zip(starts, ends):
-        anchors.append((a, Vhigh))
-        anchors.append((b, Vlow))
-    if anchors[-1][0] < n:
-        anchors.append((n, Vhigh))
-    xs = np.array([a for a, _ in anchors], float)
-    ys = np.array([v for _, v in anchors], float)
-    L[:] = np.interp(np.arange(n + 1), xs, ys)
+    end = floor
+    for _ in range(2):
+        L[n] = end
+        for s in range(n - 1, -1, -1):
+            if is_peak[s]:
+                L[s] = min(Vmax, L[s + 1] + Dhat[s] * (1 + margin) * DT_H)
+            else:
+                L[s] = min(Vmax, max(floor, L[s + 1] - (Q1 - Dhat[s]) * DT_H))
+        end = L[0]
     return L
 
 
-class TriangleLinear(Policy):
-    name = "TL"
+class PeakReadyLevel(Policy):
+    """Peak-Ready Level (PRL) rule.
 
-    def __init__(self, beta_min: float = 0.10, hyst: float = 0.05,
-                 min_on_h: float = 1.0, min_off_h: float = 1.0):
-        self.beta_min, self.hyst = beta_min, hyst
-        self.min_on = int(round(min_on_h / DT_H))
-        self.min_off = int(round(min_off_h / DT_H))
+    Off-line: compute the peak-ready curve L(t) (peak_ready_curve) from the expected demand
+    pattern (e.g. an SGD decomposition), the tariff calendar and the flow of the most efficient
+    pump combination. On-line the rule needs only the measured level, the measured outflow and
+    a clock:
+
+      off-peak: start when the level comes within `hyst` of the curve; run the fewest pumps
+                that keep the level on or above the curve; stop when the level is `band`
+                above the curve (or at the maximum level);
+      peak    : do not pump unless the level would fall below the floor.
+
+    Parameters are fractions of usable storage; `margin` inflates expected peak-window demand.
+    """
+    name = "PRL"
+
+    def __init__(self, pattern=None, margin=0.10, floor_frac=0.05, hyst=0.02, band=0.25):
+        self.pattern, self.margin, self.floor_frac = pattern, margin, floor_frac
+        self.hyst, self.band = hyst, band
 
     def reset(self, scn):
         super().reset(scn)
-        r = scn.reservoir
-        self.Vlow = r.Vmin + self.beta_min * r.V_usable
-        self.L = linear_target(scn.tariff.is_peak, self.Vlow, r.Vmax, scn.V0)
-        self.h = self.hyst * r.V_usable
-        self.Q = np.asarray(scn.station.Q, float)
+        r, st = scn.reservoir, scn.station
+        self.Q = np.asarray(st.Q, float)
+        Dhat = self.pattern if self.pattern is not None else scn.meta.get("pattern", scn.demand)
+        self.Dhat = Dhat
+        self.Vmax = r.Vmax
+        self.floor = r.Vmin + self.floor_frac * r.V_usable
+        self.h_on = self.hyst * r.V_usable          # start when the level comes this close to the curve
+        self.h_off = self.band * r.V_usable         # stop once the level is this far above the curve
+        self.L = peak_ready_curve(Dhat, scn.tariff.is_peak, self.Q[1], r.Vmin, r.Vmax,
+                                  self.floor, self.margin)
         self.on = False
-        self.timer = 10 ** 6
-        self.k_hold = 0
 
     def act(self, s, V, k_prev):
-        D = self.scn.demand[s]
-        look = min(s + STEPS_PER_HOUR, len(self.L) - 1)
-        target_next = self.L[look]
-        if self.on:
-            if self.timer >= self.min_on and V >= self.L[s] + self.h:
-                self.on, self.timer = False, 0
-        else:
-            if self.timer >= self.min_off and V <= self.L[s] - self.h:
-                self.on, self.timer = True, 0
-        self.timer += 1
+        D = self.scn.demand[s]          # measured outflow (current step)
+        if self.scn.tariff.is_peak[s]:
+            self.on = False
+            k = 0
+            while k < len(self.Q) - 1 and V + (self.Q[k] - D) * DT_H < self.floor:
+                k += 1
+            return k
+        Lnext = self.L[s + 1]
+        if not self.on and V - D * DT_H < Lnext + self.h_on:
+            self.on = True
+        if self.on and V >= min(Lnext + self.h_off, self.Vmax - 1e-6):
+            self.on = False
         if not self.on:
             return 0
-        required = D + max(0.0, (target_next + self.h - V)) / 1.0   # m3/h over the next hour
-        k = _staged_k(self.Q, required)
-        # never overfill the absolute maximum (handled by protection as well)
+        k = 1                            # fewest pumps that keep the level on or above the curve
+        while k < len(self.Q) - 1 and V + (self.Q[k] - D) * DT_H < Lnext:
+            k += 1
         return k
 
 
 # ---------------------------------------------------------------------------
-# MILP (perfect information) and MPC (rolling horizon, forecasts)
+# Optimisation: MILP formulation (verification), DP optimum, rolling-horizon MPC
 # ---------------------------------------------------------------------------
 def solve_schedule(D, price, Q, P, Vmin, Vmax, V0, ctrl_steps=STEPS_PER_HOUR,
                    terminal="hard", V_end_min=None, terminal_value=0.0,
@@ -278,31 +251,6 @@ def solve_schedule(D, price, Q, P, Vmin, Vmax, V0, ctrl_steps=STEPS_PER_HOUR,
         on = np.where(x[h] > 0.5)[0]
         k_h[h] = on[0] + 1 if len(on) else 0
     return k_h[hour_of], info
-
-
-class ScheduleMILP(Policy):
-    """Perfect-information weekly MILP, executed open-loop through the simulator."""
-    name = "MILP"
-
-    def __init__(self, ctrl_steps=STEPS_PER_HOUR, start_cost=1.0, time_limit=120.0, gap=1e-4):
-        self.ctrl_steps, self.start_cost = ctrl_steps, start_cost
-        self.time_limit, self.gap = time_limit, gap
-
-    def reset(self, scn):
-        super().reset(scn)
-        st, r = scn.station, scn.reservoir
-        self.k, self.info = solve_schedule(scn.demand, scn.tariff.price, st.Q, st.P,
-                                           r.Vmin, r.Vmax, scn.V0, ctrl_steps=self.ctrl_steps,
-                                           terminal="hard", start_cost=self.start_cost,
-                                           time_limit=self.time_limit, gap=self.gap)
-        self.solve_time = self.info["time"]
-        self.feasible = self.k is not None
-        if self.k is None:
-            # infeasible instance: fall back to full pumping (protection layer handles the rest)
-            self.k = np.full(scn.n, st.K)
-
-    def act(self, s, V, k_prev):
-        return int(self.k[s])
 
 
 class RollingMPC(Policy):

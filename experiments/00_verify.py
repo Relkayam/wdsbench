@@ -1,89 +1,81 @@
-"""Stage A - verification of the simulator, demand generator and optimiser.
-
-1. Mass balance: pumped - demand = change in storage (+ unmet), for every method.
-2. Equal weekly volume of controlled demand variants.
-3. Tariff calendar: peak hours per week for each season.
-4. DP optimum vs MILP (HiGHS branch-and-bound) on identical instances.
-"""
-import json, time, sys
-import numpy as np
+"""Stage A - verification: mass balance, equal weekly volume, tariff calendar,
+DP optimum vs MILP (HiGHS via SciPy), closed-form SGD window volume vs numerical integration."""
+import json, time
+from common import *
 import pandas as pd
-
-sys.path.insert(0, ".")
-from wdsbench.system import make_tariff, MEKOROT_STATION, DT_H
-from wdsbench.demand import weekly_profile, BASE_RESIDENTIAL, modify, ARCHETYPES
+from wdsbench.system import make_tariff, DT_H, IEC_2023_PEAK_HOURS, day_type
+from wdsbench.demand import weekly_profile, descriptors
 from wdsbench.scenarios import make_scenario, realisation
 from wdsbench.simulator import simulate
-from wdsbench.controllers import (TriangleFixed, TriangleVariable, TriangleLinear,
-                                  OptimalDP, RollingDP, solve_schedule)
+from wdsbench.runner import make_policy
+from wdsbench.controllers import solve_schedule
 from wdsbench.dp import dp_schedule
+from wdsbench.storage_theory import analytic_peak_volumes
 
-out = {}
-# 1. mass balance --------------------------------------------------------
-D = weekly_profile(BASE_RESIDENTIAL, 500.0)
-worst = 0.0
-for RV in [0.05, 0.2, 0.6]:
-    scn = make_scenario(realisation(D, 0.05, 1), RV)
-    for pol in [TriangleFixed(), TriangleVariable(), TriangleLinear(), OptimalDP(), RollingDP(sigma=0.1)]:
-        r, tr = simulate(scn, pol, record=True)
-        Q = np.asarray(scn.station.Q)
-        lhs = (Q[tr["k"]] - scn.demand).sum() * DT_H + r.unmet_m3
-        rhs = tr["V"][-1] - tr["V"][0]
-        worst = max(worst, abs(lhs - rhs))
-        assert tr["V"].min() >= scn.reservoir.Vmin - 1e-6 and tr["V"].max() <= scn.reservoir.Vmax + 1e-6
-out["mass_balance_max_residual_m3"] = worst
-print("mass-balance residual (max, m3):", worst)
 
-# 2. equal weekly volume ---------------------------------------------------
-vols = []
-for kw in [dict(amp_factor=0.5), dict(amp_factor=3), dict(evening_shift_h=-6), dict(sigma_factor=2),
-           dict(alpha_value=-3), dict(alpha_value=3)]:
-    vols.append(weekly_profile(modify(BASE_RESIDENTIAL, **kw), 500.0).sum() * DT_H)
-for name, p in ARCHETYPES.items():
-    vols.append(weekly_profile(p, 500.0).sum() * DT_H)
-out["weekly_volume_range_m3"] = [float(min(vols)), float(max(vols))]
-print("weekly volumes:", min(vols), max(vols))
+def main():
+    out = {}
+    D = weekly_profile(BASE_RESIDENTIAL, QBAR_BASE)
+    worst = 0.0
+    for RV in [0.05, 0.2, 0.6]:
+        scn = make_scenario(realisation(D, 0.05, 1), RV)
+        for m in CORE:
+            r, tr = simulate(scn, make_policy(m, pattern=D), method=m, record=True)
+            Q = np.asarray(scn.station.Q)
+            lhs = (Q[tr["k"]] - scn.demand).sum() * DT_H + r.unmet_m3
+            worst = max(worst, abs(lhs - (tr["V"][-1] - tr["V"][0])))
+            assert tr["V"].min() >= scn.reservoir.Vmin - 1e-6 and tr["V"].max() <= scn.reservoir.Vmax + 1e-6
+    out["mass_balance_max_residual_m3"] = worst
+    vols = [weekly_profile(modify(BASE_RESIDENTIAL, **kw), QBAR_BASE).sum() * DT_H for _, _, kw in SHAPE_VARIANTS]
+    vols += [weekly_profile(p, QBAR_BASE).sum() * DT_H for p in ARCHETYPES.values()]
+    out["weekly_volume_range_m3"] = [float(min(vols)), float(max(vols))]
+    for season in ["summer", "winter", "transition"]:
+        out[f"peak_hours_per_week_{season}"] = float(make_tariff(season).is_peak.sum() * DT_H)
 
-# 3. tariff calendar -------------------------------------------------------
-for season in ["summer", "winter", "transition"]:
-    t = make_tariff(season)
-    out[f"peak_hours_per_week_{season}"] = float(t.is_peak.sum() * DT_H)
-    print(season, "peak h/week", t.is_peak.sum() * DT_H, "prices", t.p_peak, t.p_off)
+    st = REFERENCE_STATION
+    rows = []
+    for i, (RV, shape) in enumerate([(0.1, {}), (0.2, {}), (0.3, {}), (0.15, dict(evening_shift_h=-4)),
+                                      (0.25, dict(amp_factor=2.0)), (0.12, dict(alpha_value=-2))]):
+        Dw = realisation(weekly_profile(modify(BASE_RESIDENTIAL, **shape), QBAR_BASE), 0.05, 10 + i)
+        tar = make_tariff("summer")
+        n = 48 * 4
+        Dh, ph = Dw[:n], tar.price[:n]
+        Vu = RV * 24 * Dw.mean()
+        V0 = 0.5 * Vu
+        t0 = time.time()
+        k_dp, _ = dp_schedule(Dh, ph, st.Q, st.P, 0.0, Vu, V0, V_target=V0, terminal_value=1e3,
+                              start_cost=1.0, n_grid=2001)
+        t_dp = time.time() - t0
+        k_ml, inf = solve_schedule(Dh, ph, st.Q, st.P, 0.0, Vu, V0, terminal="hard", start_cost=1.0,
+                                   time_limit=300, gap=1e-6)
 
-# 4. DP vs MILP --------------------------------------------------------------
-rows = []
-st = MEKOROT_STATION
-for i, (RV, shape) in enumerate([(0.1, {}), (0.2, {}), (0.3, {}), (0.15, dict(evening_shift_h=-4)),
-                                  (0.25, dict(amp_factor=2.0)), (0.12, dict(alpha_value=-2))]):
-    Dw = realisation(weekly_profile(modify(BASE_RESIDENTIAL, **shape), 500.0), 0.05, 10 + i)
+        def cost(k):
+            Q = np.asarray(st.Q); P = np.asarray(st.P)
+            return float((P[k] * DT_H * ph).sum() + np.maximum(np.diff(np.r_[0, k]), 0).sum())
+        rows.append(dict(instance=i, RV=RV, shape=json.dumps(shape), cost_DP=cost(k_dp), cost_MILP=cost(k_ml),
+                         rel_diff=(cost(k_dp) - cost(k_ml)) / cost(k_ml), t_DP=t_dp, t_MILP=inf["time"],
+                         MILP_gap=inf["gap"]))
+        print(rows[-1], flush=True)
+    df = pd.DataFrame(rows); df.to_csv("results/A_dp_vs_milp.csv", index=False)
+    out["dp_vs_milp_max_rel_diff"] = float(df.rel_diff.abs().max())
+    out["dp_vs_milp_n_identical"] = int((df.rel_diff.abs() < 1e-9).sum())
+    out["t_DP_s"] = [float(df.t_DP.min()), float(df.t_DP.max())]
+    out["t_MILP_s"] = [float(df.t_MILP.min()), float(df.t_MILP.max())]
+
+    # closed-form peak-window volume vs numerical integration on the 15-min grid
     tar = make_tariff("summer")
-    # 48-hour instances (Sunday-Monday) so that branch-and-bound can close the gap
-    n = 48 * 4
-    Dh, ph = Dw[:n], tar.price[:n]
-    Vu = RV * 24 * Dw.mean()
-    tv = st.e_min * float(tar.price.min())
-    t0 = time.time()
-    V0 = 0.5 * Vu          # start half full, end at least half full (hard in MILP, stiff penalty in DP)
-    k_dp, info = dp_schedule(Dh, ph, st.Q, st.P, 0.0, Vu, V0, V_target=V0, terminal_value=1e3,
-                             start_cost=1.0, n_grid=2001)
-    t_dp = time.time() - t0
-    k_ml, inf2 = solve_schedule(Dh, ph, st.Q, st.P, 0.0, Vu, V0, terminal="hard", start_cost=1.0,
-                                time_limit=300, gap=1e-6)
+    diffs = []
+    sets = list(ARCHETYPES.values()) + random_set(40, seed=3)
+    for P in sets:
+        an = analytic_peak_volumes(P, IEC_2023_PEAK_HOURS["summer"], day_type)
+        Dw = weekly_profile(P, QBAR_BASE)
+        nu = descriptors(Dw, tar)["Dpk_max_days"]
+        diffs.append(max(an.values()) - nu)
+    out["closed_form_vs_numeric_days"] = {"mean_abs": float(np.mean(np.abs(diffs))),
+                                          "max_abs": float(np.max(np.abs(diffs))), "n": len(diffs)}
+    json.dump(out, open("results/A_verify.json", "w"), indent=2)
+    print(json.dumps(out, indent=2))
 
-    def cost(k):
-        Q = np.asarray(st.Q); P = np.asarray(st.P)
-        V = V0 + np.cumsum((Q[k] - Dh) * DT_H)
-        starts = np.maximum(np.diff(np.r_[0, k]), 0).sum()
-        return float((P[k] * DT_H * ph).sum() + starts), float(V.min()), float(V.max()), float(V[-1])
-    c_dp = cost(k_dp); c_ml = cost(k_ml)
-    rows.append(dict(instance=i, RV=RV, shape=json.dumps(shape), cost_DP=c_dp[0], cost_MILP=c_ml[0],
-                     rel_diff=(c_dp[0] - c_ml[0]) / c_ml[0], DP_Vend=c_dp[3], MILP_Vend=c_ml[3],
-                     DP_Vmin=c_dp[1], DP_Vmax=c_dp[2], Vu=Vu, t_DP=t_dp, t_MILP=inf2["time"],
-                     MILP_status=inf2["status"], MILP_gap=inf2["gap"]))
-    print(rows[-1], flush=True)
-df = pd.DataFrame(rows)
-df.to_csv("results/verify_dp_vs_milp.csv", index=False)
-out["dp_vs_milp_max_rel_diff"] = float(df.rel_diff.max())
-out["dp_vs_milp_mean_rel_diff"] = float(df.rel_diff.mean())
-json.dump(out, open("results/verify_summary.json", "w"), indent=2)
-print(json.dumps(out, indent=2))
+
+if __name__ == "__main__":
+    main()

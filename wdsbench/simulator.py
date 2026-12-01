@@ -63,6 +63,8 @@ def simulate(scn: Scenario, policy, method: str | None = None, record: bool = Fa
     V = np.empty(n + 1)
     V[0] = scn.V0
     k_used = np.zeros(n, int)
+    k_req = np.zeros(n, int)          # combination requested by the controller (before protection)
+    hi_cut = np.zeros(n, bool)        # step where the high-level cut-off reduced the request
     unmet = 0.0
     o_hi = o_lo = 0
     policy.reset(scn)
@@ -70,9 +72,11 @@ def simulate(scn: Scenario, policy, method: str | None = None, record: bool = Fa
     for s in range(n):
         k = int(policy.act(s, V[s], k_prev))
         k = min(max(k, 0), st.K)
+        k_req[s] = k
         Vn = V[s] + (Q[k] - D[s]) * DT_H
         if Vn > Vmax + EPS:
             o_hi += 1
+            hi_cut[s] = True
             kk = k
             while kk > 0 and V[s] + (Q[kk] - D[s]) * DT_H > Vmax + EPS:
                 kk -= 1
@@ -118,5 +122,5 @@ def simulate(scn: Scenario, policy, method: str | None = None, record: bool = Fa
         solve_time_s=float(getattr(policy, "solve_time", 0.0)),
     )
     if record:
-        return res, {"V": V, "k": k_used, "D": D, "price": price, "is_peak": scn.tariff.is_peak}
+        return res, {"V": V, "k": k_used, "k_req": k_req, "hi_cut": hi_cut, "D": D, "price": price, "is_peak": scn.tariff.is_peak}
     return res

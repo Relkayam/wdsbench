@@ -1,9 +1,12 @@
 """
 System definition: pumping station, electricity tariff and time grid.
 
-Pump-station data are taken from the Mekorot example station
-("תפעול משולשים", Mekorot, March 2025, slide 8): three pump combinations
-with fixed flow, power and specific energy.
+The reference pumping station is three identical parallel pumps with the
+head curve of the pump in the EPANET Net1 example network (Rossman et al. 2020)
+and a constant wire-to-water efficiency of 75 %. Flow and power of the three
+combinations were obtained from steady-state EPANET runs at five tank levels
+(experiments/07_epanet_validation.py, file results/G_station_characterisation.csv).
+The same station is used in the aggregated benchmark and in the EPANET check.
 
 Tariff data are the Israel Electric Corporation (IEC) Time-of-Use tariff
 applicable from 1 April 2023 (high-voltage column, excluding VAT), and the
@@ -29,11 +32,11 @@ class PumpStation:
     """Aggregate pumping station described by discrete operating combinations.
 
     combination k = 0 .. K, with flow Q[k] (m3/h) and electrical power P[k] (kW).
-    Default values: Mekorot example station (slide 8 of the source presentation).
+    Default values: reference station (three Net1 pumps in parallel, see module docstring).
     """
-    Q: tuple = (0.0, 500.0, 950.0, 1400.0)      # m3/h
-    P: tuple = (0.0, 183.4, 385.0, 650.5)       # kW
-    head_m: tuple = (0.0, 105.0, 116.0, 133.0)  # m (documentation only)
+    Q: tuple = (0.0, 416.8, 655.1, 770.2)      # m3/h
+    P: tuple = (0.0, 95.85, 185.50, 243.63)    # kW
+    head_m: tuple = (0.0, 63.5, 78.1, 87.1)    # m (documentation only)
 
     @property
     def K(self) -> int:
@@ -57,7 +60,7 @@ class PumpStation:
         return float(self.e[1:].min())
 
 
-MEKOROT_STATION = PumpStation()
+REFERENCE_STATION = PumpStation()
 
 
 # ---------------------------------------------------------------------------

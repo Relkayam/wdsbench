@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .system import (Scenario, Reservoir, PumpStation, MEKOROT_STATION, make_tariff,
+from .system import (Scenario, Reservoir, PumpStation, REFERENCE_STATION, make_tariff,
                      STEPS_PER_HOUR, DT_H)
 from .demand import weekly_profile, BASE_RESIDENTIAL
 
@@ -26,7 +26,7 @@ def realisation(D: np.ndarray, sigma: float, seed: int, rho: float = 0.7) -> np.
     return out * (D.sum() / out.sum())
 
 
-def make_scenario(D, RV, tariff=None, station: PumpStation = MEKOROT_STATION,
+def make_scenario(D, RV, tariff=None, station: PumpStation = REFERENCE_STATION,
                   V0_frac=1.0, **meta) -> Scenario:
     tariff = tariff or make_tariff("summer", n_weeks=len(D) // 672)
     Qbar = D.mean()
