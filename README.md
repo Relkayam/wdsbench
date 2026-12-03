@@ -1,7 +1,7 @@
 # From demand pattern to pump schedule
 
-Code and data for: Elkayam R. *From Demand Pattern to Pump Schedule: A Closed-Form Storage Requirement
-and a Peak-Ready Level Rule for Tariff-Driven Pumping* (submitted to Water Resources Management).
+Code and data for: Elkayam R. *Demand-Shape-Based Storage Sizing and Peak-Ready Level Control for Pumping
+under Time-of-Use Tariffs* (submitted to Water Resources Management).
 
 Repository: https://github.com/Relkayam/[repository-name]   <!-- to be completed -->
 
@@ -13,9 +13,10 @@ Repository: https://github.com/Relkayam/[repository-name]   <!-- to be completed
   with limited capacity (`storage_theory.sequent_peak`).
 * **Peak-Ready Level (PRL) rule** – level control with a time-varying minimum level computed off-line
   from the expected pattern, the tariff and the most efficient pump (`controllers.PeakReadyLevel`).
-* **Benchmark** – conventional level control (LC), PRL, the exact weekly optimum (OPT, MILP formulation
-  solved by dynamic programming and checked against HiGHS) and rolling-horizon optimisation (MPC), all
-  run through one mass-balance simulator with the same level protection.
+* **Benchmark** – simple, staged and time-of-use level control (LC, SLC, TLC), PRL, a grid-based DP
+  optimum with 15-min decisions (OPT; MILP formulation checked against HiGHS) and rolling-horizon
+  optimisation re-planned every 15 min (MPC15), all run through one mass-balance simulator with the same
+  level protection. Unmet demand is reported as a failure (volume and hours), never as cost.
 * **EPANET check** – co-simulation of the EPANET Net1 network with three parallel pumps through EPyT.
 
 ## Apply it to your own system
@@ -31,7 +32,7 @@ python apply_to_your_system.py --demand my_pattern.csv --column flow ^
 
 Outputs in `my_results/`: SGD parameters and fit plot, the storage requirement (closed form and S*),
 the PRL curve as a 15-min table for one week (load it into the station controller as the minimum
-level), and a cost comparison of LC, PRL and OPT over a range of storage sizes.
+level), and a cost comparison of staged and TOU level control, PRL and the optimum over a range of storage sizes.
 Run without arguments to process an example (pattern P3a).
 
 ## Reproduce the paper

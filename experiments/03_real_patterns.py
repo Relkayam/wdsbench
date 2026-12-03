@@ -30,7 +30,7 @@ def main():
             for r in range(N_REAL):
                 cases.append(dict(profile=name, demand=obs, expected=sgd, Qbar=QBAR_BASE, RV=RV,
                                   season="summer", seed=r, real_sigma=0.05,
-                                  methods=["LC", "PRL", "PRLobs", "OPT", "MPC"]))
+                                  methods=(WITH_MPC if r < 2 else CORE) + ["PRLobs"]))
     pd.DataFrame(fits).to_csv("results/D_sgd_fits.csv", index=False)
     run_grid(cases, "results/D_real_patterns.csv", processes=procs())
     print(pd.DataFrame(fits)[["pattern", "n_components", "r2", "rmse_pct", "Dpk_closed_form"]])

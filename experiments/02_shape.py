@@ -13,7 +13,7 @@ def main():
         run_grid(cases, "results/C_controlled.csv", processes=procs())
     if part in ("all", "archetypes"):
         cases = [dict(profile=name, params=P, Qbar=QBAR_BASE, RV=RV, season="summer", seed=r,
-                      real_sigma=0.05, methods=CORE)
+                      real_sigma=0.05, methods=WITH_MPC if r < 2 else CORE)
                  for name, P in ARCHETYPES.items() for RV in RV_GRID for r in range(N_REAL)]
         run_grid(cases, "results/C_archetypes.csv", processes=procs())
     if part in ("all", "random"):

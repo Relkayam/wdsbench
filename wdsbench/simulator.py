@@ -33,6 +33,7 @@ class Result:
     pump_starts: int            # number of individual pump starts
     switches: int               # number of combination changes
     unmet_m3: float             # demand not supplied (constraint violation)
+    unmet_h: float              # duration with unmet demand (h)
     overrides_high: int         # protection-layer interventions (overfill)
     overrides_low: int          # protection-layer interventions (underflow)
     V_final: float
@@ -66,6 +67,7 @@ def simulate(scn: Scenario, policy, method: str | None = None, record: bool = Fa
     k_req = np.zeros(n, int)          # combination requested by the controller (before protection)
     hi_cut = np.zeros(n, bool)        # step where the high-level cut-off reduced the request
     unmet = 0.0
+    unmet_steps = 0
     o_hi = o_lo = 0
     policy.reset(scn)
     k_prev = 0
@@ -92,6 +94,7 @@ def simulate(scn: Scenario, policy, method: str | None = None, record: bool = Fa
             Vn = V[s] + (Q[k] - D[s]) * DT_H
             if Vn < Vmin - EPS:
                 unmet += (Vmin - Vn)
+                unmet_steps += 1
                 Vn = Vmin
         V[s + 1] = Vn
         k_used[s] = k
@@ -115,7 +118,7 @@ def simulate(scn: Scenario, policy, method: str | None = None, record: bool = Fa
         cost=cost, cost_adj=cost_adj, energy_kWh=float(energy.sum()), pumped_m3=pumped,
         peak_energy_share=peak_share,
         specific_energy=float(energy.sum() / pumped) if pumped > 0 else 0.0,
-        pump_starts=starts, switches=switches, unmet_m3=float(unmet),
+        pump_starts=starts, switches=switches, unmet_m3=float(unmet), unmet_h=unmet_steps * DT_H,
         overrides_high=o_hi, overrides_low=o_lo, V_final=float(V[-1]), V0=float(scn.V0),
         min_level_frac=float(lvl.min()), time_near_min=float((lvl < 0.05).mean()),
         time_near_max=float((lvl > 0.95).mean()), mean_level_frac=float(lvl.mean()),

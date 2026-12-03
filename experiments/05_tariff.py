@@ -13,7 +13,7 @@ def main():
         for RV in RV_GRID:
             for r in range(3):
                 c = dict(profile="Conventional residential", tariff_case=label, params=BASE_RESIDENTIAL,
-                         Qbar=QBAR_BASE, RV=RV, seed=r, real_sigma=0.05, methods=["LC", "PRL", "OPT"])
+                         Qbar=QBAR_BASE, RV=RV, seed=r, real_sigma=0.05, methods=CORE)
                 c.update(spec)
                 cases.append(c)
     run_grid(cases, "results/F_tariff.csv", processes=procs(), chunks=8)

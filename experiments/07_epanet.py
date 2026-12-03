@@ -24,7 +24,7 @@ def main():
                 co = ec.Cosim(tmp)
                 scn = Scenario(D, make_tariff("summer"), REFERENCE_STATION, Reservoir(RV * 24 * D.mean()), V0=co.V0())
                 co.scn = scn
-                for m in ["LC", "PRL", "OPT", "MPC"]:
+                for m in ["LC", "SLC", "TLC", "PRL", "OPT", "MPC15"]:
                     a = simulate(scn, make_policy(m, seed=seed, pattern=pat), method=m)
                     e = co.run(make_policy(m, seed=seed, pattern=pat))
                     rows.append(dict(profile=prof, RV=RV, seed=seed, method=m, agg_cost_adj=a.cost_adj,

@@ -21,6 +21,7 @@ def main():
         scn = make_scenario(realisation(D, 0.05, 1), RV)
         for m in CORE:
             r, tr = simulate(scn, make_policy(m, pattern=D), method=m, record=True)
+            assert r.unmet_m3 >= 0
             Q = np.asarray(scn.station.Q)
             lhs = (Q[tr["k"]] - scn.demand).sum() * DT_H + r.unmet_m3
             worst = max(worst, abs(lhs - (tr["V"][-1] - tr["V"][0])))
@@ -73,6 +74,39 @@ def main():
         diffs.append(max(an.values()) - nu)
     out["closed_form_vs_numeric_days"] = {"mean_abs": float(np.mean(np.abs(diffs))),
                                           "max_abs": float(np.max(np.abs(diffs))), "n": len(diffs)}
+    # DP volume-grid convergence and start-cost sensitivity of the optimum; PRL curve convergence
+    from wdsbench.controllers import OptimalDP, peak_ready_curve
+    rows = []
+    for name in ["Conventional residential", "Commercial / offices", "Agricultural (irrigation)"]:
+        pat = weekly_profile(ARCHETYPES[name], QBAR_BASE)
+        for RV in [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5]:
+            scn = make_scenario(realisation(pat, 0.05, 0), RV)
+            base = None
+            for g in [301, 601, 1201, 2401, 4801]:
+                r = simulate(scn, OptimalDP(ctrl_steps=1, n_grid=g))
+                rows.append(dict(kind="grid", profile=name, RV=RV, value=g, cost=r.cost_adj, energy_cost=r.cost,
+                                 starts=r.pump_starts))
+            for sc in [0.0, 1.0, 5.0]:
+                r = simulate(scn, OptimalDP(ctrl_steps=1, start_cost=sc))
+                rows.append(dict(kind="start_cost", profile=name, RV=RV, value=sc, cost=r.cost_adj, energy_cost=r.cost,
+                                 starts=r.pump_starts))
+    G = pd.DataFrame(rows); G.to_csv("results/A_grid_startcost.csv", index=False)
+    g = G[G.kind == "grid"].pivot_table(index=["profile", "RV"], columns="value", values="cost")
+    out["grid_max_rel_diff_vs_4801"] = {str(c): float(((g[c] - g[4801]) / g[4801]).abs().max()) for c in g.columns}
+    sc = G[G.kind == "start_cost"].pivot_table(index=["profile", "RV"], columns="value", values="cost")
+    st_ = G[G.kind == "start_cost"].pivot_table(index=["profile", "RV"], columns="value", values="starts")
+    out["start_cost_rel_diff_vs_0"] = {str(c): float(((sc[c] - sc[0.0]) / sc[0.0]).abs().max()) for c in sc.columns}
+    out["start_cost_mean_starts"] = {str(c): float(st_[c].mean()) for c in st_.columns}
+    tar = make_tariff("summer"); passes, resid = [], []
+    for P in list(ARCHETYPES.values()) + random_set(150):
+        pat = weekly_profile(P, QBAR_BASE)
+        for RV in RV_GRID:
+            Vu = RV * 24 * QBAR_BASE
+            _, inf = peak_ready_curve(pat, tar.is_peak, REFERENCE_STATION.Q[1], 0.0, Vu, 0.05 * Vu, 0.10,
+                                      return_info=True)
+            passes.append(inf["passes"]); resid.append(inf["residual_m3"])
+    out["prl_curve_passes"] = {"max": int(max(passes)), "median": float(np.median(passes)),
+                               "max_residual_m3": float(max(resid)), "n": len(passes)}
     json.dump(out, open("results/A_verify.json", "w"), indent=2)
     print(json.dumps(out, indent=2))
 

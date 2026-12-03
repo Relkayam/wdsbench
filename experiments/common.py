@@ -8,7 +8,8 @@ RV_GRID = [0.05, 0.075, 0.1, 0.125, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0
 PCR_BASE = 2.8
 QBAR_BASE = REFERENCE_STATION.Qmax / PCR_BASE      # m3/h (about 275 m3/h)
 N_REAL = 5
-CORE = ["LC", "PRL", "OPT", "MPC"]
+CORE = ["LC", "SLC", "TLC", "PRL", "OPT"]          # cheap methods, run everywhere
+WITH_MPC = CORE + ["MPC15"]                         # rolling optimisation where the budget allows
 
 SHAPE_VARIANTS = (
     [("amplitude", f, dict(amp_factor=f)) for f in [0.05, 0.1, 0.2, 0.4, 1.0, 3.0]] +

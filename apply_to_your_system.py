@@ -42,7 +42,8 @@ from wdsbench.system import PumpStation, Tariff, make_tariff, Scenario, Reservoi
 from wdsbench.sgd_fit import fit_sgd, weekly_from_daily
 from wdsbench.demand import weekly_profile
 from wdsbench.storage_theory import analytic_peak_volumes, sequent_peak
-from wdsbench.controllers import LevelControl, PeakReadyLevel, OptimalDP, peak_ready_curve
+from wdsbench.controllers import (StagedLevelControl, TimeOfUseLevelControl, PeakReadyLevel, OptimalDP,
+                                  peak_ready_curve)
 from wdsbench.simulator import simulate
 from wdsbench.scenarios import realisation, reference_costs
 
@@ -129,7 +130,8 @@ def main():
         for seed in range(3):
             D = realisation(np.tile(np.repeat(y, 4), 7), 0.05, seed)
             scn = Scenario(D, tariff, station, Reservoir(RV * 24 * Qbar))
-            for name, pol in [("LC", LevelControl()), ("PRL", PeakReadyLevel(pattern=expected, margin=a.margin)),
+            for name, pol in [("SLC", StagedLevelControl()), ("TLC", TimeOfUseLevelControl()),
+                              ("PRL", PeakReadyLevel(pattern=expected, margin=a.margin)),
                               ("OPT", OptimalDP(ctrl_steps=1))]:
                 r = simulate(scn, pol, method=name)
                 rows.append(dict(RV=RV, usable_m3=RV * 24 * Qbar, seed=seed, method=name, weekly_cost=r.cost_adj,
@@ -139,8 +141,9 @@ def main():
     T.round(1).to_csv(f"{a.out}/benchmark.csv")
     print(T.round(0).to_string())
     fig, ax = plt.subplots(figsize=(5, 3.2))
-    for m, c in [("LC", "#008300"), ("PRL", "#eb6834"), ("OPT", "#2a78d6")]:
-        ax.plot(T.index, T[m], marker="o", ms=3, color=c, label=m)
+    for m, c, lab in [("SLC", "#6250d6", "staged level"), ("TLC", "#eda100", "TOU level"), ("PRL", "#eb6834", "PRL"),
+                      ("OPT", "#2a78d6", "optimum")]:
+        ax.plot(T.index, T[m], marker="o", ms=3, color=c, label=lab)
     ax.axvline(req["S_star_m3"], color="k", ls=":", lw=0.8); ax.text(req["S_star_m3"], ax.get_ylim()[1], " S*", va="top")
     ax.set_xlabel("usable storage (m³)"); ax.set_ylabel("weekly energy cost"); ax.legend(frameon=False)
     fig.tight_layout(); fig.savefig(f"{a.out}/benchmark.png", dpi=200)

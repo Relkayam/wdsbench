@@ -10,41 +10,67 @@ from .system import make_tariff, REFERENCE_STATION
 from .demand import weekly_profile, descriptors
 from .scenarios import make_scenario, realisation, reference_costs
 from .simulator import simulate
-from .controllers import LevelControl, PeakReadyLevel, OptimalDP, RollingDP
+from .controllers import (LevelControl, StagedLevelControl, TimeOfUseLevelControl, PeakReadyLevel,
+                          OptimalDP, RollingDP)
 
 
 def make_policy(m: str, seed: int = 0, pattern=None, pattern_obs=None):
     """Method codes:
-    LC                         conventional level control
-    PRL, PRL_m{margin}_b{band} Peak-Ready Level rule (expected pattern from the case)
-    PRLobs                     PRL given the noise-free observed pattern instead of the SGD fit
-    OPT / OPT1h                perfect-information optimum, 15-min / hourly decisions
-    MPC, MPC_s{sigma}_h{H}     rolling-horizon optimisation with forecast error sigma, horizon H
+    LC                      level control, all pumps start at 10 % and stop at the maximum level
+    SLC                     staged (cascade) level control: lead/lag start levels 35/20/10 %
+    TLC                     time-of-use level control: staged, high off-peak start levels, peak lock-out
+    PRL                     Peak-Ready Level rule, level sensor + clock (expected demand from the pattern)
+    PRLflow                 PRL using a measured outflow instead of the pattern
+    PRLobs                  PRL built from the noise-free observed pattern instead of the SGD fit
+    PRL_m{x}_b{x}_on{h}_off{h}   PRL variants: margin, refill band, minimum run / stop time (h)
+    OPT, OPT1h              optimum, 15-min / hourly decisions;  OPT_g{n}: grid points; OPT_sc{c}: start cost
+    MPC15                   rolling optimisation re-planned every 15 min (sigma 10 %, 24 h look-ahead)
+    MPC                     rolling optimisation re-planned hourly (sigma 10 %, 48 h look-ahead)
+    MPC_s{x}_h{H}[_d{steps}] rolling optimisation variants
     """
     if m == "LC":
         return LevelControl(beta_min=0.10)
+    if m == "SLC":
+        return StagedLevelControl()
+    if m == "TLC":
+        return TimeOfUseLevelControl()
     if m == "PRLobs":
         p = PeakReadyLevel(pattern=pattern_obs); p.name = m; return p
+    if m == "PRLflow":
+        p = PeakReadyLevel(pattern=pattern, use_flow=True); p.name = m; return p
     if m.startswith("PRL"):
         kw = {}
         for part in m.split("_")[1:]:
             if part.startswith("m"):
                 kw["margin"] = float(part[1:])
-            if part.startswith("b"):
+            elif part.startswith("b"):
                 kw["band"] = float(part[1:])
+            elif part.startswith("on"):
+                kw["min_on_h"] = float(part[2:])
+            elif part.startswith("off"):
+                kw["min_off_h"] = float(part[3:])
         p = PeakReadyLevel(pattern=pattern, **kw); p.name = m; return p
     if m == "OPT":
         return OptimalDP(ctrl_steps=1)
     if m == "OPT1h":
-        p = OptimalDP(ctrl_steps=4); p.name = "OPT1h"; return p
+        p = OptimalDP(ctrl_steps=4); p.name = m; return p
+    if m.startswith("OPT_g"):
+        p = OptimalDP(ctrl_steps=1, n_grid=int(m[5:])); p.name = m; return p
+    if m.startswith("OPT_sc"):
+        p = OptimalDP(ctrl_steps=1, start_cost=float(m[6:])); p.name = m; return p
+    if m == "MPC15":
+        p = RollingDP(horizon_h=24, sigma=0.10, seed=seed, decision_steps=1, n_grid=101); p.name = m; return p
     if m.startswith("MPC"):
-        sigma, H = 0.10, 48
+        sigma, H, d = 0.10, 48, 4
         for part in m.split("_")[1:]:
             if part.startswith("s"):
                 sigma = float(part[1:])
-            if part.startswith("h"):
+            elif part.startswith("h"):
                 H = int(part[1:])
-        p = RollingDP(horizon_h=H, sigma=sigma, seed=seed); p.name = m; return p
+            elif part.startswith("d"):
+                d = int(part[1:])
+        p = RollingDP(horizon_h=H, sigma=sigma, seed=seed, decision_steps=d, n_grid=401 if d == 4 else 101)
+        p.name = m; return p
     raise ValueError(m)
 
 
