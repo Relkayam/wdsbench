@@ -66,7 +66,7 @@ def main():
                  for p in PROFILES for RV in RVS for r in range(3)]
         run_grid(cases, "results/G_switching.csv", processes=procs(), chunks=4)
     if part in ("all", "triangle"):
-        ms = ["OPT", "TRI", "TRI_nodiag", "TRI_nosense", "TRI_nodelay", "TRI_nocrit", "TRI_notrans", "TRI_mpK", "TRI_nocap",
+        ms = ["OPT", "TRI", "TRI_nodiag", "TRI_nosense", "TRI_nodelay", "TRI_nocrit", "TRI_critold", "TRI_notrans", "TRI_mpK", "TRI_nocap",
               "TRI_run0", "TRI_basic"]
         ms += [f"TRI_so{x}" for x in [0.2, 0.4]] + [f"TRI_rf{x}" for x in [2, 4]] + [f"TRI_sp{x}" for x in [0.1, 0.4]]
         ms += [f"TRI_du{x}" for x in [0.25, 1]] + [f"TRI_cr{x}" for x in [0.3, 1]]

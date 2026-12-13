@@ -62,6 +62,8 @@ def make_policy(m: str, seed: int = 0, pattern=None, pattern_obs=None):
                 kw["delay_up_h"] = kw["delay_down_h"] = 0.0
             elif part == "nocrit":
                 kw["crit_rate"] = None
+            elif part == "critold":
+                kw["crit_override"] = False
             elif part == "notrans":
                 kw["transitions"] = False
             elif part == "nocap":

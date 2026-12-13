@@ -158,7 +158,8 @@ class TriangleControl(MinRunMixin, Policy):
       With no peak window within the diagonal (e.g. summer weekends) the start level is
       horizontal.
 
-    Pump demand N (number of units) changes one unit at a time:
+    Pump demand N (number of units) changes one unit at a time (the delays are parameters set
+    from the control centre; the values here are the benchmark's settings):
       +1 when the level is below the start level and at least `delay_up_h` hours have passed
          since the last change; on the rising (diagonal) part of the start line, above
          start_off, at most `ramp_units` units are requested;
@@ -167,10 +168,10 @@ class TriangleControl(MinRunMixin, Policy):
       since the last change of N (over at most `sense_h` and at least `sense_min_h` hours); a unit
       is not added if the trend already reaches the period's target, and not removed while the
       trend stays below it (unless the tank is full).
-    Critical rate: off-peak, a unit is added when the level falls faster than `crit_rate`
-      (fraction of usable storage per hour, measured over 30 min), after a shorter delay
-      (`crit_delay_h`), even above the start level. At the floor (start_peak) a unit is added
-      every step.
+    Critical rate: meant for unexpected high demand. When the level falls faster than
+      `crit_rate` (fraction of usable storage per hour, measured over 30 min), a unit is added
+      after `crit_delay_h`, in any period and against the other rules (thresholds, consumption
+      sense, period maximum), up to all units. At the floor (start_peak) a unit is added every step.
     Transitions: each period has a maximum number of units (`max_units_peak`, `max_units_off`;
       None = all). When a period begins, its own thresholds and maximum apply at once: units
       above the new maximum stop without the delay, the others follow the new thresholds. In the
@@ -180,12 +181,14 @@ class TriangleControl(MinRunMixin, Policy):
       once started off-peak, runs at least `min_run_h` hours (MinRunMixin, as in PRL).
 
     Feature switches for the ablation in Online Resource 1: diagonals=False (constant thresholds),
-    sense=False, delay_up_h = delay_down_h = 0 (no staging delays), crit_rate=None,
+    sense=False, delay_up_h = delay_down_h = 0 (no staging delays), crit_rate=None (or
+    crit_override=False: critical rate only off-peak, within the other limits),
     transitions=False, ramp_units=K (no limit on the diagonal).
 
-    In the field the reservoir controller computes N and sends it to the station controllers,
-    which choose the units by duty order and availability; SCADA supervises and sets parameters
-    but is not in the decision loop (Online Resource 1, Section S2.5).
+    In the field the reservoir controller broadcasts N to all stations that supply it. Each
+    station controller compares N with its own fixed rank in the switching order: a running
+    station whose rank is above N stops, a stopped station whose rank is N or less starts. SCADA
+    supervises and sets parameters but is not in the decision loop (Online Resource 1, S3.6).
     """
     name = "TRI"
 
@@ -193,7 +196,7 @@ class TriangleControl(MinRunMixin, Policy):
                  start_peak=0.05, stop_peak=0.20, delay_up_h=0.5, delay_down_h=0.25,
                  sense=True, sense_h=1.0, sense_min_h=0.5, crit_rate=0.5, crit_delay_h=0.25,
                  pre_peak_h=0.5, transitions=True, diagonals=True, ramp_units=1, min_run_h=2.0,
-                 max_units_peak=1, max_units_off=None):
+                 max_units_peak=1, max_units_off=None, crit_override=True):
         self.stop_off, self.start_off = stop_off, start_off
         self.ramp_factor, self.ramp_h, self.ramp_max_h = ramp_factor, ramp_h, ramp_max_h
         self.start_peak, self.stop_peak = start_peak, stop_peak
@@ -207,6 +210,7 @@ class TriangleControl(MinRunMixin, Policy):
         self.pre_peak_h, self.transitions, self.diagonals = pre_peak_h, transitions, diagonals
         self.ramp_units, self.min_run_h = ramp_units, min_run_h
         self.max_units_peak, self.max_units_off = max_units_peak, max_units_off
+        self.crit_override = crit_override
 
     def reset(self, scn):
         super().reset(scn)
@@ -271,7 +275,11 @@ class TriangleControl(MinRunMixin, Policy):
         vc = self._rate(self.crit_n, 1)                         # for the critical rate
         pred = lv + v * self.t_end[s_] if (self.sense and v is not None and np.isfinite(self.t_end[s_])) \
             else None
-        if self.N == N0:
+        crit = (self.crit_rate is not None and vc is not None and vc < -self.crit_rate
+                and self.N < self.K and self.t_chg >= self.crit_delay)
+        if self.crit_override and crit and self.N == N0:
+            self.N += 1                               # critical rate: overrides the other rules
+        elif self.N == N0:
             cap = self.nmax[s_] if (peak or lv < self.start_off) else min(self.nmax[s_], self.ramp_units)
             nxt = (s_ + int(round(self.t_end[s_] / DT_H))) % len(self.pk)     # first step of the next period
             near = self.transitions and np.isfinite(self.t_end[s_]) and self.t_end[s_] <= self.pre_peak_h
