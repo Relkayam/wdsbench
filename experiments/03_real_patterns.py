@@ -1,6 +1,5 @@
 """Stage D - six published demand patterns (Elkayam 2026, Table 1): fit SGD, compute the
 closed-form storage requirement, and control the observed demand with PRL built from the SGD fit."""
-import json
 from common import *
 import pandas as pd
 from wdsbench.sgd_fit import fit_sgd, weekly_from_daily, hourly_to_steps

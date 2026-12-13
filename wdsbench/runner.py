@@ -1,4 +1,11 @@
-"""Parallel execution of scenario grids (Windows-safe: uses the 'spawn' start method)."""
+"""Method codes, single-case runs and parallel execution of scenario grids.
+
+make_policy(code)  turns a short method code (used in the experiment scripts and result files)
+                   into a policy object (controllers.py).
+run_case(case)     builds one scenario (demand realisation, tariff, reservoir) and simulates
+                   every requested method on it; returns one result row per method.
+run_grid(cases)    runs many cases in parallel (Windows-safe 'spawn' start method) and writes CSV.
+"""
 from __future__ import annotations
 
 import os
@@ -10,19 +17,31 @@ from .system import make_tariff, REFERENCE_STATION
 from .demand import weekly_profile, descriptors
 from .scenarios import make_scenario, realisation, reference_costs
 from .simulator import simulate
-from .controllers import (LevelControl, StagedLevelControl, TimeOfUseLevelControl, PeakReadyLevel,
-                          OptimalDP, RollingDP)
+from .controllers import (LevelControl, TriangleControl,
+                          PeakReadyLevel, OptimalDP, RollingDP)
 
 
 def make_policy(m: str, seed: int = 0, pattern=None, pattern_obs=None):
-    """Method codes:
-    LC                      level control, all pumps start at 10 % and stop at the maximum level
-    SLC                     staged (cascade) level control: lead/lag start levels 35/20/10 %
-    TLC                     time-of-use level control: staged, high off-peak start levels, peak lock-out
+    """Return the policy for a method code. `pattern` is the expected demand given to PRL,
+    `pattern_obs` the observed (noise-free) pattern used by PRLobs.
+
+    Method codes:
+    LC                      simple level control, all pumps start at 10 % and stop at the maximum level
+    TRI                     triangle control with converging thresholds (no forecast)
+    TRI_{parts}             TRI variants, parts joined by "_": nodiag, nosense, nodelay, nocrit, notrans,
+                            nocap (feature removed), basic (all removed), so{x} off-peak start level,
+                            st{x} off-peak stop level, sp{x} peak stop level at the window start,
+                            np{x} peak start level, rf{x} diagonal factor, rh{h} diagonal length (h),
+                            rm{h} longest diagonal, du{h}/dd{h} delays up/down, cr{x} critical rate,
+                            run{h} lead-pump minimum run, mp{n} maximum units in a peak window (mpK = all)
     PRL                     Peak-Ready Level rule, level sensor + clock (expected demand from the pattern)
     PRLflow                 PRL using a measured outflow instead of the pattern
     PRLobs                  PRL built from the noise-free observed pattern instead of the SGD fit
-    PRL_m{x}_b{x}_on{h}_off{h}   PRL variants: margin, refill band, minimum run / stop time (h)
+    PRLbasic                PRL without the switching features (first-draft rule: 25 % refill band,
+                            short rescue, no minimum run, no lag sag, no no-peak band)
+    PRL_{parts}             PRL variants, parts joined by "_":  m{x} margin, b{x} refill band,
+                            run{h} minimum run of the lead pump, runlag{h} of lag pumps, ls{x} lag sag, lh{h} no sag within h hours of a peak, rd{f} no-peak band start level
+                            (rd0 = off), rc0 short rescue, rcap{x} rescue cap above the floor, fs0 no full stop
     OPT, OPT1h              optimum, 15-min / hourly decisions;  OPT_g{n}: grid points; OPT_sc{c}: start cost
     MPC15                   rolling optimisation re-planned every 15 min (sigma 10 %, 24 h look-ahead)
     MPC                     rolling optimisation re-planned hourly (sigma 10 %, 48 h look-ahead)
@@ -30,26 +49,89 @@ def make_policy(m: str, seed: int = 0, pattern=None, pattern_obs=None):
     """
     if m == "LC":
         return LevelControl(beta_min=0.10)
-    if m == "SLC":
-        return StagedLevelControl()
-    if m == "TLC":
-        return TimeOfUseLevelControl()
+    if m == "TRI":
+        return TriangleControl()
+    if m.startswith("TRI_"):
+        kw = {}
+        for part in m.split("_")[1:]:
+            if part == "nodiag":
+                kw["diagonals"] = False
+            elif part == "nosense":
+                kw["sense"] = False
+            elif part == "nodelay":
+                kw["delay_up_h"] = kw["delay_down_h"] = 0.0
+            elif part == "nocrit":
+                kw["crit_rate"] = None
+            elif part == "notrans":
+                kw["transitions"] = False
+            elif part == "nocap":
+                kw["ramp_units"] = 3
+            elif part == "basic":
+                kw.update(diagonals=False, sense=False, delay_up_h=0.0, delay_down_h=0.0,
+                          crit_rate=None, transitions=False, ramp_units=3)
+            elif part.startswith("mp"):
+                kw["max_units_peak"] = None if part == "mpK" else int(part[2:])
+            elif part.startswith("so"):
+                kw["start_off"] = float(part[2:])
+            elif part.startswith("st"):
+                kw["stop_off"] = float(part[2:])
+            elif part.startswith("sp"):
+                kw["stop_peak"] = float(part[2:])
+            elif part.startswith("np"):
+                kw["start_peak"] = float(part[2:])
+            elif part.startswith("rf"):
+                kw["ramp_factor"] = float(part[2:])
+            elif part.startswith("rm"):
+                kw["ramp_max_h"] = float(part[2:])
+            elif part.startswith("rh"):
+                kw["ramp_h"] = float(part[2:])
+            elif part.startswith("du"):
+                kw["delay_up_h"] = float(part[2:])
+            elif part.startswith("dd"):
+                kw["delay_down_h"] = float(part[2:])
+            elif part.startswith("cr"):
+                kw["crit_rate"] = float(part[2:])
+            elif part.startswith("run"):
+                kw["min_run_h"] = float(part[3:])
+            else:
+                raise ValueError(m)
+        p = TriangleControl(**kw); p.name = m; return p
     if m == "PRLobs":
         p = PeakReadyLevel(pattern=pattern_obs); p.name = m; return p
     if m == "PRLflow":
         p = PeakReadyLevel(pattern=pattern, use_flow=True); p.name = m; return p
-    if m.startswith("PRL"):
+    if m == "PRLbasic":
+        p = PeakReadyLevel(pattern=pattern, band=0.25, min_run_h=0.0, lag_sag=0.0, ready_frac=None,
+                           rescue_to_curve=False, full_stop=False)
+        p.name = m; return p
+    if m.startswith("PRL_"):
         kw = {}
         for part in m.split("_")[1:]:
             if part.startswith("m"):
                 kw["margin"] = float(part[1:])
             elif part.startswith("b"):
                 kw["band"] = float(part[1:])
-            elif part.startswith("on"):
-                kw["min_on_h"] = float(part[2:])
-            elif part.startswith("off"):
-                kw["min_off_h"] = float(part[3:])
+            elif part.startswith("runlag"):
+                kw["lag_min_run_h"] = float(part[6:])
+            elif part.startswith("run"):
+                kw["min_run_h"] = float(part[3:])
+            elif part.startswith("ls"):
+                kw["lag_sag"] = float(part[2:])
+            elif part.startswith("lh"):
+                kw["lag_sag_h"] = float(part[2:])
+            elif part.startswith("rd"):
+                kw["ready_frac"] = float(part[2:]) or None
+            elif part.startswith("rcap"):
+                kw["rescue_cap"] = float(part[4:])
+            elif part == "rc0":
+                kw["rescue_to_curve"] = False
+            elif part == "fs0":
+                kw["full_stop"] = False
+            else:
+                raise ValueError(m)
         p = PeakReadyLevel(pattern=pattern, **kw); p.name = m; return p
+    if m == "PRL":
+        return PeakReadyLevel(pattern=pattern)
     if m == "OPT":
         return OptimalDP(ctrl_steps=1)
     if m == "OPT1h":
@@ -113,6 +195,7 @@ def run_case(case: dict) -> list[dict]:
 
 
 def run_grid(cases: list[dict], out_csv: str, processes: int | None = None, chunks: int = 4):
+    """Run all cases (in parallel unless processes == 1), write the rows to out_csv, return them."""
     processes = processes or max(1, (os.cpu_count() or 2))
     rows = []
     if processes == 1:

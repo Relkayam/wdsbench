@@ -5,7 +5,7 @@ The reference pumping station is three identical parallel pumps with the
 head curve of the pump in the EPANET Net1 example network (Rossman et al. 2020)
 and a constant wire-to-water efficiency of 75 %. Flow and power of the three
 combinations were obtained from steady-state EPANET runs at five tank levels
-(experiments/07_epanet_validation.py, file results/G_station_characterisation.csv).
+(experiments/07_epanet.py, file results/H_station_characterisation.csv).
 The same station is used in the aggregated benchmark and in the EPANET check.
 
 Tariff data are the Israel Electric Corporation (IEC) Time-of-Use tariff

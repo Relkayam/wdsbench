@@ -21,6 +21,8 @@ STAGES = [
     ("06", ["experiments/06_robustness.py", "{p}"]),
     ("07", ["experiments/07_epanet.py"]),
     ("08", ["experiments/08_analysis.py"]),
+    ("09", ["experiments/09_graphical_abstract.py"]),
+    ("10", ["experiments/10_epanet_example.py"]),
 ]
 
 

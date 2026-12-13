@@ -3,8 +3,9 @@ Exact-structure optimisation of the single-reservoir pump schedule by
 dynamic programming (DP).
 
 The optimisation problem is the same as the MILP in controllers.solve_schedule:
-hourly choice of the pump combination k in {0..K}, storage bounds at every
-15-min step, energy cost + start-up cost, and a terminal condition. Because
+choice of the pump combination k in {0..K} for every decision interval of
+`ctrl_steps` simulation steps (1 = every 15 min, as used for OPT), storage bounds at
+every 15-min step, energy cost + start-up cost, and a terminal condition. Because
 the system has a single state variable (stored volume) plus the previous
 combination, the problem can be solved by backward DP on a fine volume grid
 with linear interpolation of the cost-to-go. This is much faster than

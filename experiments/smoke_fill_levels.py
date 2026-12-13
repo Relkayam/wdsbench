@@ -14,7 +14,7 @@ Definitions (level = (V - Vmin) / V_usable, so 0 = absolute minimum, 1 = absolut
 
 Usage (from the repository root):
     python experiments/smoke_fill_levels.py
-    python experiments/smoke_fill_levels.py --rv 0.1 0.2 0.5 --seeds 5 --methods LC PRL OPT MPC
+    python experiments/smoke_fill_levels.py --rv 0.1 0.2 0.5 --seeds 5 --methods TRI PRL OPT MPC15
 """
 import argparse
 import sys
@@ -49,7 +49,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rv", type=float, nargs="+", default=[0.1, 0.2, 0.3, 0.5])
     ap.add_argument("--seeds", type=int, default=3)
-    ap.add_argument("--methods", nargs="+", default=["LC", "PRL", "OPT", "MPC"])
+    ap.add_argument("--methods", nargs="+", default=["TRI", "PRL", "OPT", "MPC15"])
     ap.add_argument("--out", default="figures/smoke_fill_levels.png")
     a = ap.parse_args()
 

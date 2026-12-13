@@ -51,7 +51,7 @@ def main():
                                    time_limit=300, gap=1e-6)
 
         def cost(k):
-            Q = np.asarray(st.Q); P = np.asarray(st.P)
+            P = np.asarray(st.P)
             return float((P[k] * DT_H * ph).sum() + np.maximum(np.diff(np.r_[0, k]), 0).sum())
         rows.append(dict(instance=i, RV=RV, shape=json.dumps(shape), cost_DP=cost(k_dp), cost_MILP=cost(k_ml),
                          rel_diff=(cost(k_dp) - cost(k_ml)) / cost(k_ml), t_DP=t_dp, t_MILP=inf["time"],
@@ -81,7 +81,6 @@ def main():
         pat = weekly_profile(ARCHETYPES[name], QBAR_BASE)
         for RV in [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5]:
             scn = make_scenario(realisation(pat, 0.05, 0), RV)
-            base = None
             for g in [301, 601, 1201, 2401, 4801]:
                 r = simulate(scn, OptimalDP(ctrl_steps=1, n_grid=g))
                 rows.append(dict(kind="grid", profile=name, RV=RV, value=g, cost=r.cost_adj, energy_cost=r.cost,

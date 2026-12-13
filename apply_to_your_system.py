@@ -9,7 +9,7 @@ Steps
        - sequent-peak storage S* including your pumping capacity.
   3. Build the Peak-Ready Level (PRL) curve for your reservoir and export it as a table
      (time of week -> minimum level) that can be loaded into a local controller.
-  4. Benchmark conventional level control, PRL and the perfect-information optimum on your
+  4. Benchmark simple level control, TRI, PRL and the perfect-information optimum on your
      system over a range of storage volumes.
 
 Inputs are given on the command line or in a small JSON file, e.g.
@@ -42,10 +42,10 @@ from wdsbench.system import PumpStation, Tariff, make_tariff, Scenario, Reservoi
 from wdsbench.sgd_fit import fit_sgd, weekly_from_daily
 from wdsbench.demand import weekly_profile
 from wdsbench.storage_theory import analytic_peak_volumes, sequent_peak
-from wdsbench.controllers import (StagedLevelControl, TimeOfUseLevelControl, PeakReadyLevel, OptimalDP,
+from wdsbench.controllers import (LevelControl, TriangleControl, PeakReadyLevel, OptimalDP,
                                   peak_ready_curve)
 from wdsbench.simulator import simulate
-from wdsbench.scenarios import realisation, reference_costs
+from wdsbench.scenarios import realisation
 
 
 def custom_tariff(peak, days, price):
@@ -130,7 +130,7 @@ def main():
         for seed in range(3):
             D = realisation(np.tile(np.repeat(y, 4), 7), 0.05, seed)
             scn = Scenario(D, tariff, station, Reservoir(RV * 24 * Qbar))
-            for name, pol in [("SLC", StagedLevelControl()), ("TLC", TimeOfUseLevelControl()),
+            for name, pol in [("LC", LevelControl()), ("TRI", TriangleControl()),
                               ("PRL", PeakReadyLevel(pattern=expected, margin=a.margin)),
                               ("OPT", OptimalDP(ctrl_steps=1))]:
                 r = simulate(scn, pol, method=name)
@@ -141,7 +141,8 @@ def main():
     T.round(1).to_csv(f"{a.out}/benchmark.csv")
     print(T.round(0).to_string())
     fig, ax = plt.subplots(figsize=(5, 3.2))
-    for m, c, lab in [("SLC", "#6250d6", "staged level"), ("TLC", "#eda100", "TOU level"), ("PRL", "#eb6834", "PRL"),
+    for m, c, lab in [("LC", "#898781", "simple level"), ("TRI", "#6250d6", "TRI (no forecast)"),
+                      ("PRL", "#eb6834", "PRL"),
                       ("OPT", "#2a78d6", "optimum")]:
         ax.plot(T.index, T[m], marker="o", ms=3, color=c, label=lab)
     ax.axvline(req["S_star_m3"], color="k", ls=":", lw=0.8); ax.text(req["S_star_m3"], ax.get_ylim()[1], " S*", va="top")

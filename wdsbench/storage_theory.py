@@ -19,6 +19,8 @@ from .system import DT_H
 
 
 def sequent_peak(D: np.ndarray, is_peak: np.ndarray, Q: float) -> float:
+    """Sequent-peak storage S (m3) for demand D (m3/h per 15-min step), peak flags is_peak and
+    off-peak pumping capacity Q (m3/h); np.inf if the week cannot be supplied at all."""
     inflow = np.where(is_peak, 0.0, Q)
     if (inflow.sum() - D.sum()) * DT_H < -1e-9:
         return np.inf
@@ -30,15 +32,6 @@ def sequent_peak(D: np.ndarray, is_peak: np.ndarray, Q: float) -> float:
     return float(kmax)
 
 
-def storage_descriptors(D, is_peak, Q_levels) -> dict:
-    """Return S(Q) / mean daily demand (days) for every station flow level in Q_levels."""
-    day = 24.0 * D.mean()
-    return {f"S_{int(round(q))}": sequent_peak(D, is_peak, q) / day for q in Q_levels}
-
-
-# ---------------------------------------------------------------------------
-# Closed-form peak-window demand from SGD parameters
-# ---------------------------------------------------------------------------
 def sgd_window_volume(A, mu, sigma, alpha, a, b):
     """Integral of one SGD component over [a, b] (hours).
 

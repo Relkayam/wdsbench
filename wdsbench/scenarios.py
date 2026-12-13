@@ -5,7 +5,6 @@ import numpy as np
 
 from .system import (Scenario, Reservoir, PumpStation, REFERENCE_STATION, make_tariff,
                      STEPS_PER_HOUR, DT_H)
-from .demand import weekly_profile, BASE_RESIDENTIAL
 
 SEASON_WEEKS = {"summer": 4 * 52 / 12, "winter": 3 * 52 / 12, "transition": 5 * 52 / 12}
 

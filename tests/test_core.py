@@ -6,7 +6,7 @@ from wdsbench.system import make_tariff, DT_H, IEC_2023_PEAK_HOURS, day_type
 from wdsbench.demand import weekly_profile, BASE_RESIDENTIAL, modify, descriptors
 from wdsbench.scenarios import make_scenario, realisation
 from wdsbench.simulator import simulate
-from wdsbench.controllers import (LevelControl, StagedLevelControl, TimeOfUseLevelControl, PeakReadyLevel,
+from wdsbench.controllers import (LevelControl, TriangleControl, PeakReadyLevel,
                                   OptimalDP, peak_ready_curve)
 from wdsbench.storage_theory import sequent_peak, analytic_peak_volumes
 
@@ -22,8 +22,8 @@ def test_equal_volume():
 def test_mass_balance_and_bounds():
     pat = weekly_profile(BASE_RESIDENTIAL, Q)
     scn = make_scenario(realisation(pat, 0.05, 0), 0.2)
-    for pol in [LevelControl(), StagedLevelControl(), TimeOfUseLevelControl(), PeakReadyLevel(pattern=pat),
-                OptimalDP(ctrl_steps=1)]:
+    for pol in [LevelControl(), TriangleControl(),
+                PeakReadyLevel(pattern=pat), OptimalDP(ctrl_steps=1)]:
         r, tr = simulate(scn, pol, record=True)
         Qk = np.asarray(scn.station.Q)
         assert abs((Qk[tr["k"]] - scn.demand).sum() * DT_H + r.unmet_m3 - (tr["V"][-1] - tr["V"][0])) < 1e-6
@@ -34,7 +34,8 @@ def test_opt_is_lower_bound():
     pat = weekly_profile(BASE_RESIDENTIAL, Q)
     scn = make_scenario(realisation(pat, 0.05, 1), 0.15)
     c_opt = simulate(scn, OptimalDP(ctrl_steps=1)).cost_adj
-    for pol in [LevelControl(), StagedLevelControl(), TimeOfUseLevelControl(), PeakReadyLevel(pattern=pat)]:
+    for pol in [LevelControl(), TriangleControl(),
+                PeakReadyLevel(pattern=pat)]:
         assert simulate(scn, pol).cost_adj >= c_opt - 1e-6
 
 
@@ -61,3 +62,13 @@ def test_prl_no_peak_pumping_with_ample_storage():
     scn = make_scenario(pat, 1.0)
     r = simulate(scn, PeakReadyLevel(pattern=pat))
     assert r.peak_energy_share < 1e-9 and r.unmet_m3 == 0
+
+
+def test_tri_thresholds_converge():
+    pat = weekly_profile(BASE_RESIDENTIAL, Q)
+    scn = make_scenario(pat, 0.3)
+    pol = TriangleControl(); pol.reset(scn)
+    pk = scn.tariff.is_peak
+    s0 = [i for i in range(len(pk)) if pk[i] and not pk[i - 1]][0]      # first peak step
+    assert abs(pol.lo[s0 - 1] - pol.stop_off) < 0.02                    # start meets stop before a peak
+    assert abs(pol.hi[s0] - pol.stop_peak) < 1e-9 and pol.hi[s0 + 23] < pol.stop_peak   # stop level falls in the peak

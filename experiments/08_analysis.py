@@ -1,14 +1,14 @@
 """Analysis, figures and key numbers (results/key_numbers.json) for the manuscript."""
+import io
 import sys, json
 sys.path.insert(0, ".")
 import numpy as np
 import pandas as pd
+from PIL import Image
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from scipy import stats
-import io
-from PIL import Image
 
 from wdsbench.system import make_tariff, DT_H, IEC_2023_PEAK_HOURS, day_type, REFERENCE_STATION
 from wdsbench.scenarios import SEASON_WEEKS, make_scenario, realisation
@@ -16,16 +16,15 @@ from wdsbench.demand import weekly_profile, BASE_RESIDENTIAL, ARCHETYPES, modify
 from wdsbench.storage_theory import analytic_peak_volumes, sequent_peak
 from wdsbench.simulator import simulate
 from wdsbench.runner import make_policy
-from wdsbench.controllers import peak_ready_curve
 from wdsbench.sgd_fit import fit_sgd
-from experiments.common import SHAPE_VARIANTS, RV_GRID, QBAR_BASE, random_set
+from experiments.common import SHAPE_VARIANTS, QBAR_BASE, random_set
 
 R, F = "results/", "figures/"
 KEY = {}
-COL = {"OPT": "#2a78d6", "PRL": "#eb6834", "MPC15": "#1baf7a", "MPC": "#1baf7a", "LC": "#898781", "SLC": "#6250d6", "TLC": "#eda100", "PRLobs": "#e87ba4"}
-MK = {"OPT": "o", "PRL": "s", "MPC15": "^", "MPC": "^", "LC": "x", "SLC": "v", "TLC": "P", "PRLobs": "D"}
-LS = {"OPT": "-", "PRL": "-", "MPC15": "--", "MPC": "--", "LC": ":", "SLC": ":", "TLC": "-.", "PRLobs": "-."}
-LAB = {"MPC15": "MPC", "MPC": "MPC (hourly)", "SLC": "staged level", "TLC": "TOU level", "LC": "simple level", "PRL": "PRL", "OPT": "OPT", "PRLobs": "PRL, observed pattern"}
+COL = {"OPT": "#2a78d6", "PRL": "#eb6834", "MPC15": "#1baf7a", "MPC": "#1baf7a", "LC": "#898781", "TRI": "#6250d6", "PRLobs": "#e87ba4"}
+MK = {"OPT": "o", "PRL": "s", "MPC15": "^", "MPC": "^", "LC": "x", "TRI": "v", "PRLobs": "D"}
+LS = {"OPT": "-", "PRL": "-", "MPC15": "--", "MPC": "--", "LC": ":", "TRI": "-.", "PRLobs": "-."}
+LAB = {"MPC15": "MPC", "MPC": "MPC (hourly)", "TRI": "TRI", "LC": "simple level", "PRL": "PRL", "OPT": "OPT", "PRLobs": "PRL, observed pattern"}
 BLUES = ["#cde2fb", "#9ec5f4", "#6ea8ec", "#2a78d6", "#1b5aa6", "#0d3b70"]
 plt.rcParams.update({"font.size": 9, "axes.labelsize": 9, "legend.fontsize": 8, "axes.titlesize": 9, "xtick.labelsize": 8.5, "ytick.labelsize": 8.5,
                      "axes.spines.top": False, "axes.spines.right": False, "axes.grid": True,
@@ -119,13 +118,24 @@ st = REFERENCE_STATION
 KEY["station"] = {"Q": st.Q, "P": st.P, "e": [round(x, 4) for x in st.e], "Qbar_base": QBAR_BASE,
                   "flow_range_by_k": HC.groupby("k").Q_m3h.agg(["min", "max"]).round(1).to_dict()}
 
-MAIN = ["SLC", "TLC", "PRL", "MPC15", "OPT"]
 WEEK_M3 = QBAR_BASE * 168
 
 
 def leg(ax, **kw):
     kw.setdefault("frameon", False)
     ax.legend(**kw)
+
+
+def figleg(fig, axes, ncol=4, top=0.86):
+    """One legend for the whole figure, above the panels (unique labels, in order of appearance)."""
+    seen, H, L = set(), [], []
+    for a in axes:
+        for h, l in zip(*a.get_legend_handles_labels()):
+            if l not in seen:
+                seen.add(l); H.append(h); L.append(l)
+    fig.legend(H, L, loc="upper center", ncol=ncol, frameon=False, fontsize=7.8, bbox_to_anchor=(0.5, 1.0),
+               columnspacing=1.2, handlelength=2.0)
+    fig.tight_layout(rect=(0, 0, 1, top), w_pad=0.8)
 
 
 def gap_axis(ax, top=300):
@@ -156,7 +166,8 @@ comps = []
 for A, mu, sg, al in zip(dp_.A, dp_.mu, dp_.sigma, dp_.alpha):
     comps.append(sum(skewed_gaussian(th + sh, A, mu, sg, al) for sh in (-24, 0, 24)))
 raw = dp_.C_base + sum(comps); fac = pat[:96].mean() / raw.mean()
-fig, axs = plt.subplots(1, 3, figsize=(W, 2.55))
+fig, axs = plt.subplots(2, 2, figsize=(W, 4.9))
+axs = axs.flat
 ax = axs[0]
 ax.fill_between(th, 0, dp_.C_base * fac, color="#d9d8d3", lw=0, label="base flow")
 for i, c in enumerate(comps):
@@ -188,8 +199,20 @@ ax.plot(t[:n2], (tr["V"][:n2] - scn.reservoir.Vmin) / Vu, color=COL["PRL"], lw=1
 ax.set_xlim(0, 48); ax.set_xticks([0, 12, 24, 36, 48]); ax.set_ylim(0, 1.45); ax.set_yticks([0, 0.25, 0.5, 0.75, 1])
 ax.set_xlabel("hour (Sunday–Monday)"); ax.set_ylabel("level (fraction of usable)")
 leg(ax, fontsize=7, loc="upper left", ncol=2, handlelength=1.4, columnspacing=0.8)
-ax.set_title("(c) PRL operation, $R_V$ = 0.2 d", loc="left")
-fig.tight_layout(w_pad=0.8); save(fig, "fig01_concept")
+ax.set_title("(c) PRL: curve from expected demand, $R_V$ = 0.2 d", loc="left")
+ax = axs[3]
+polt = make_policy("TRI", pattern=pat)
+r2, tr2 = simulate(scn, polt, method="TRI", record=True)
+shade_peaks(ax, 48)
+ax.fill_between(t[:n2], 0, tr2["k"][:n2] / 3 * 0.2, step="post", color="#52514e", alpha=0.35, lw=0, label="pumps on (0–3)")
+ax.plot(t[:n2], polt.lo[:n2], color="#0b0b0b", lw=1.0, ls="--", label="start level")
+ax.plot(t[:n2], polt.hi[:n2], color="#0b0b0b", lw=1.0, ls=":", label="stop level")
+ax.plot(t[:n2], (tr2["V"][:n2] - scn.reservoir.Vmin) / Vu, color=COL["TRI"], lw=1.4, label="tank level")
+ax.set_xlim(0, 48); ax.set_xticks([0, 12, 24, 36, 48]); ax.set_ylim(0, 1.45); ax.set_yticks([0, 0.25, 0.5, 0.75, 1])
+ax.set_xlabel("hour (Sunday–Monday)"); ax.set_ylabel("level (fraction of usable)")
+leg(ax, fontsize=7, loc="upper left", ncol=2, handlelength=1.4, columnspacing=0.8)
+ax.set_title("(d) TRI: converging thresholds, no forecast", loc="left")
+fig.tight_layout(w_pad=0.8, h_pad=1.0); save(fig, "fig01_concept")
 KEY["concept"] = dict(peak_volume_weekday_m3=float(vpk), peak_volume_days=float(vpk / (24 * QBAR_BASE)),
                       curve=pol.curve_info if isinstance(pol.curve_info, dict) else str(pol.curve_info))
 
@@ -199,11 +222,11 @@ agg = B.groupby(["method", "RV"]).agg(cost=("cost_adj", "mean"), eta=("eta", "me
 lb = B[B.method == "OPT"].groupby("RV")[["C_LB_RV", "C_RT", "C_LB", "Dpk_max_days"]].mean()
 fig, axs = plt.subplots(1, 3, figsize=(W, 2.6))
 ax = axs[0]
-for m in MAIN:
+for m in ["TRI", "PRL", "MPC15", "OPT"]:            # LC is far above the axis (Table S4)
     s_ = agg[agg.method == m]
     ax.plot(s_.RV, s_.cost / 1000, color=COL[m], ls=LS[m], marker=MK[m], ms=3.2, label=LAB[m])
 ax.plot(lb.index, lb.C_LB_RV / 1000, color="#0b0b0b", lw=0.9, ls=(0, (1, 1)), label="lower bound")
-logx(ax); ax.set_ylabel("weekly energy cost (10³ NIS)"); ax.set_ylim(3.3, 7.7); leg(ax, fontsize=6.8, ncol=2, loc="upper right", columnspacing=0.6, handlelength=1.6)
+logx(ax); ax.set_ylabel("weekly energy cost (10³ NIS)"); ax.set_ylim(3.3, 6.0)
 ax.set_title("(a) cost", loc="left")
 ob = B[B.method == "OPT"].copy()
 p_off, p_pk = TS.price.min(), TS.price.max()
@@ -221,10 +244,10 @@ o = agg[agg.method == "OPT"].set_index("RV")
 mv = -np.diff(o.cost.values) / (np.diff(o.index.values) * 24 * QBAR_BASE)
 mid = np.sqrt(o.index.values[1:] * o.index.values[:-1])
 ax.plot(mid, mv, "o-", color=COL["OPT"], ms=3.2)
-logx(ax); ax.set_ylabel("saving per m³ of storage (NIS/week)")
+logx(ax); ax.set_ylabel("NIS per m³ per week")
 ax.axvline(lb.Dpk_max_days.mean(), color="#0b0b0b", lw=0.8, ls=":")
 ax.set_title("(c) marginal value of storage", loc="left")
-fig.tight_layout(w_pad=0.8); save(fig, "fig02_storage_sweep")
+figleg(fig, [axs[0]], ncol=4, top=0.85); save(fig, "fig02_storage_sweep")
 tab = agg.pivot(index="RV", columns="method", values="cost")
 gapB = (tab.div(tab.OPT, axis=0) - 1) * 100
 KEY["B"] = dict(C_RT=float(lb.C_RT.mean()), C_LB=float(lb.C_LB.mean()), Dpk=float(lb.Dpk_max_days.mean()),
@@ -343,32 +366,32 @@ for lo_, hi_ in [(0, 0.2), (0.2, 0.5), (0.5, 9)]:
     KEY["h2h_archetypes"][f"median_RV_{lo_}_{hi_}"] = s_.groupby("method").gap.median().round(2).to_dict()
 fig, axs = plt.subplots(1, 3, figsize=(W, 2.7))
 ax = axs[0]
-for m in ["SLC", "TLC", "PRL"]:
+for m in ["LC", "TRI", "PRL"]:
     ax.fill_between(med.index, q25[m], q75[m], color=COL[m], alpha=0.15, lw=0)
     ax.plot(med.index, med[m], color=COL[m], ls=LS[m], marker=MK[m], ms=3.2, label=LAB[m])
-logx(ax); gap_axis(ax, 4000); ax.set_ylabel("cost above OPT (%)"); leg(ax, fontsize=7.2, loc="upper left", handlelength=1.8)
-ax.set_title(f"(a) all synthetic profiles", loc="left")
+logx(ax); gap_axis(ax, 150); ax.set_ylabel("cost above OPT (%)")
+ax.set_title("(a) all synthetic profiles", loc="left")
 ax = axs[1]
-for m in ["TLC", "PRL", "MPC15"]:
+for m in ["LC", "TRI", "PRL", "MPC15"]:
     ax.plot(hm_.index, hm_[m], color=COL[m], ls=LS[m], marker=MK[m], ms=3.2, label=LAB[m])
-logx(ax); gap_axis(ax, 1000); ax.set_ylabel("cost above OPT (%)"); leg(ax, fontsize=7.2, loc="upper left", handlelength=1.8)
-ax.set_title("(b) PRL and MPC, archetypes", loc="left")
+logx(ax); gap_axis(ax, 150); ax.set_ylabel("cost above OPT (%)")
+ax.set_title("(b) archetypes, with MPC", loc="left")
 ax = axs[2]
 stv = G.groupby(["method", "RV"]).pump_starts.median().unstack(0)
-for m in ["SLC", "TLC", "PRL", "OPT"]:
+for m in ["LC", "TRI", "PRL", "OPT"]:
     ax.plot(stv.index, stv[m] / 7, color=COL[m], ls=LS[m], marker=MK[m], ms=3.2, label=LAB[m])
 sm = H2H.groupby(["method", "RV"]).pump_starts.median().unstack(0)
 ax.plot(sm.index, sm["MPC15"] / 7, color=COL["MPC15"], ls=LS["MPC15"], marker=MK["MPC15"], ms=3.2, label="MPC")
 logx(ax); ax.set_yscale("log"); ax.set_yticks([0.5, 1, 2, 5, 10, 20]); ax.set_yticklabels(["0.5", "1", "2", "5", "10", "20"]); ax.minorticks_off()
-ax.set_ylabel("pump starts per day (median)"); leg(ax, fontsize=7, ncol=1, loc="upper right")
+ax.set_ylabel("pump starts per day (median)")
 ax.set_title("(c) switching", loc="left")
-fig.tight_layout(w_pad=0.8); save(fig, "fig04_control")
+figleg(fig, [axs[0], axs[1], axs[2]], ncol=6, top=0.88); save(fig, "fig04_control")
 AT = []
 for prof in ARCHETYPES:
     row = dict(profile=prof)
     r_ = RQ[(RQ.set == "archetype") & (RQ.profile == prof)].iloc[0]
     row.update(PAR=r_.PAR, Dpk_cf=r_.Dpk_cf, RVpk=r_.RVpk)
-    for m in ["OPT", "PRL", "MPC15", "TLC", "SLC"]:
+    for m in ["OPT", "PRL", "MPC15", "TRI", "LC"]:
         for RVx in [0.15, 0.3]:
             row[f"{m}_{RVx}"] = H2H[(H2H.profile == prof) & (H2H.method == m) & (H2H.RV == RVx)].gap.median()
     AT.append(row)
@@ -384,10 +407,10 @@ KEY["real_by_pattern"] = DRg.groupby(["profile", "method"]).gap.median().unstack
 KEY["real_starts"] = DRg.groupby("method").pump_starts.median().to_dict()
 fig, axs = plt.subplots(1, 2, figsize=(W, 2.8))
 ax = axs[0]
-for m in ["SLC", "TLC", "MPC15", "PRL", "PRLobs"]:
+for m in ["LC", "TRI", "MPC15", "PRL", "PRLobs"]:
     ax.plot(rmed.index, rmed[m], color=COL[m], ls=LS[m], marker=MK[m], ms=3.2,
             label={"PRL": "PRL, SGD fit", "PRLobs": "PRL, observed pattern"}.get(m, LAB[m]))
-logx(ax); gap_axis(ax, 1200); ax.set_ylabel("median cost above OPT (%)"); leg(ax, fontsize=7.2, loc="upper left", ncol=3, columnspacing=0.6, handlelength=1.6)
+logx(ax); gap_axis(ax, 150); ax.set_ylabel("median cost above OPT (%)")
 ax.set_title("(a) six published patterns", loc="left")
 ax = axs[1]
 pp = DRg[DRg.method.isin(["PRL", "PRLobs", "MPC15"])].groupby(["profile", "method"]).gap.median().unstack(1)
@@ -396,8 +419,8 @@ for j, m in enumerate(["PRL", "PRLobs", "MPC15"]):
     ax.bar(xx + (j - 1) * 0.27, pp[m], width=0.25, color=COL[m],
            label={"PRL": "PRL, SGD fit", "PRLobs": "PRL, observed", "MPC15": "MPC"}[m])
 ax.set_xticks(xx); ax.set_xticklabels(pp.index); ax.set_ylabel("median cost above OPT (%)")
-leg(ax, fontsize=7.5); ax.set_title("(b) by pattern, all storage sizes", loc="left"); ax.grid(axis="x", visible=False)
-fig.tight_layout(); save(fig, "fig05_real_patterns")
+ax.set_title("(b) by pattern, all storage sizes", loc="left"); ax.grid(axis="x", visible=False)
+figleg(fig, [axs[0]], ncol=4, top=0.84); save(fig, "fig05_real_patterns")
 
 # ================================================================ Fig 6 robustness + EPANET
 GPg = severity(GP, "pattern_error")
@@ -413,31 +436,35 @@ GMg = gaps(GM)
 KEY["mpc_variants"] = GMg.groupby("method").gap.describe(percentiles=[.5, .9]).round(2).to_dict(orient="index")
 GTg = gaps(GT)
 tun = GTg[GTg.method != "OPT"].groupby("method").agg(gap_med=("gap", "median"), gap_p90=("gap", lambda x: x.quantile(.9)),
-                                                     starts=("pump_starts", "median"), fail=("fail", "mean"))
+                                                     starts=("pump_starts", "median"), starts_mean=("pump_starts", "mean"),
+                                                     level=("mean_level_frac", "mean"), fail=("fail", "mean"))
 KEY["tuning"] = tun.round(3).to_dict(orient="index")
-fig, axs = plt.subplots(1, 3, figsize=(W, 2.7))
+fig, axs = plt.subplots(1, 3, figsize=(W, 3.2))
 ax = axs[0]
 y = np.arange(len(order))[::-1]
 ax.barh(y, pe.gap_med, color=COL["PRL"], height=0.6, label="median")
 ax.scatter(pe.gap_p90, y, color="#0b0b0b", marker="|", s=60, label="90th pct.")
 ax.set_yticks(y); ax.set_yticklabels(order); ax.set_xlabel("PRL cost above OPT (%)")
-ax.set_xlim(0, 19); leg(ax, fontsize=7.5, loc="upper right"); ax.set_title("(a) wrong expected pattern", loc="left"); ax.grid(axis="y", visible=False)
+tri_ref = GPg[GPg.method == "TRI"].gap.median()
+KEY["pattern_error_tri_median"] = float(tri_ref)
+ax.axvline(tri_ref, color=COL["TRI"], lw=1.2, ls="-.", label="TRI (uses no pattern)")
+ax.set_xlim(0, 24); leg(ax, fontsize=7, loc="upper center", bbox_to_anchor=(0.35, -0.36), ncol=3, columnspacing=0.8, handlelength=1.3); ax.set_title("(a) wrong pattern", loc="left"); ax.grid(axis="y", visible=False)
 ax = axs[1]
-for m in ["TLC", "PRL", "MPC15"]:
+for m in ["LC", "TRI", "PRL", "MPC15"]:
     s_ = nz.loc[m]
     ax.plot(s_.index * 100, s_.gap_med, color=COL[m], marker=MK[m], ls=LS[m], ms=4, label=LAB[m])
 gap_axis(ax, 60); ax.set_xlabel("demand noise σ (%)"); ax.set_ylabel("median cost above OPT (%)")
-ax.set_xticks([5, 10, 20]); leg(ax, fontsize=7.5, loc="upper left", ncol=3, columnspacing=0.6, handlelength=1.6); ax.set_title("(b) demand variability", loc="left")
+ax.set_xticks([5, 10, 20]); ax.set_title("(b) demand variability", loc="left")
 ax = axs[2]
-for m in ["LC", "SLC", "TLC", "PRL", "MPC15", "OPT"]:
+for m in ["LC", "TRI", "PRL", "MPC15", "OPT"]:
     s_ = H[H.method == m]
     ax.scatter(s_.agg_cost_adj / 1000, s_.epanet_cost_adj / 1000, s=16, color=COL[m], marker=MK[m], label=LAB[m],
                edgecolor="white" if MK[m] not in "x" else None, lw=0.4)
 lim = [H[["agg_cost_adj", "epanet_cost_adj"]].min().min() / 1000 * 0.95, H[["agg_cost_adj", "epanet_cost_adj"]].max().max() / 1000 * 1.03]
 ax.plot(lim, lim, color="#0b0b0b", lw=0.8, ls=":"); ax.set_xlim(lim); ax.set_ylim(lim)
 ax.set_xlabel("mass-balance model (10³ NIS/wk)"); ax.set_ylabel("EPANET (10³ NIS/wk)")
-leg(ax, fontsize=6.8, ncol=1, handletextpad=0.2, loc="lower right"); ax.set_title("(c) EPANET check", loc="left")
-fig.tight_layout(w_pad=0.6); save(fig, "fig06_robustness_epanet")
+ax.set_title("(c) EPANET check", loc="left")
+figleg(fig, [axs[1], axs[2]], ncol=7, top=0.86); save(fig, "fig06_robustness_epanet")
 hg = H.groupby(["RV", "method"]).epanet_cost_adj.mean().unstack()
 taus = [stats.kendalltau(s_.agg_cost_adj, s_.epanet_cost_adj).correlation for _, s_ in H.groupby(["profile", "RV", "seed"])]
 KEY["epanet"] = dict(n=int(len(H)), mae=float(H.rel_err.abs().mean()), max=float(H.rel_err.abs().max()),
@@ -484,7 +511,7 @@ KEY["sgd_fits"] = DF[["pattern", "n_components", "r2", "rmse_pct", "Dpk_closed_f
 
 scn = make_scenario(realisation(pat, 0.05, 0), 0.2)
 fig, axs = plt.subplots(5, 1, figsize=(W, 7.0), sharex=True)
-for ax, m in zip(axs, ["SLC", "TLC", "PRL", "MPC15", "OPT"]):
+for ax, m in zip(axs, ["LC", "TRI", "PRL", "MPC15", "OPT"]):
     pol = make_policy(m, pattern=pat)
     r, tr = simulate(scn, pol, method=m, record=True)
     lvl = (tr["V"][:-1] - scn.reservoir.Vmin) / scn.reservoir.V_usable
@@ -494,13 +521,57 @@ for ax, m in zip(axs, ["SLC", "TLC", "PRL", "MPC15", "OPT"]):
     ax.fill_between(t, 0, tr["k"] / 3 * 0.25, step="post", color="#52514e", alpha=0.35, lw=0)
     if m == "PRL":
         ax.plot(t, pol.L[:-1] / scn.reservoir.V_usable, color="#0b0b0b", lw=0.9, ls="--", label="peak-ready curve")
-        leg(ax, loc="upper right")
+        leg(ax, loc="lower right", bbox_to_anchor=(1.0, 1.0), frameon=False)
+    if m == "TRI":
+        ax.plot(t, pol.lo, color="#0b0b0b", lw=0.8, ls="--", label="start level")
+        ax.plot(t, pol.hi, color="#0b0b0b", lw=0.8, ls=":", label="stop level")
+        leg(ax, loc="lower right", bbox_to_anchor=(1.0, 1.0), frameon=False, ncol=2)
     ax.plot(t, lvl, color=COL[m], lw=1.2)
     ax.set_ylim(0, 1.05); ax.set_ylabel("level (–)")
     ax.set_title(f"{LAB[m]}: {r.cost_adj:,.0f} NIS/week, {r.pump_starts} pump starts", loc="left")
     KEY.setdefault("example_week", {})[m] = dict(cost=round(r.cost_adj), starts=r.pump_starts)
 axs[-1].set_xlabel("hour of week (Sunday 00:00 = 0)"); axs[-1].set_xticks(range(0, 169, 24))
-fig.tight_layout(); save(fig, "figS3_example_week")
+fig.tight_layout(); save(fig, "figS7_example_week")
+
+# TRI rule schematic (Online Resource 1)
+fig, axs = plt.subplots(1, 2, figsize=(W, 2.8), gridspec_kw=dict(width_ratios=[1.5, 1]))
+ax = axs[0]
+scx = make_scenario(pat, 0.3)
+pt = make_policy("TRI_rh10"); pt.reset(scx)      # 10-h diagonal for illustration
+i0, i1 = 96 + 92, 2 * 96 + 96                     # Monday 23:00 to Tuesday 24:00
+tt_ = t[i0:i1] - t[i0]
+pkx = TS.is_peak[i0:i1]
+ax.fill_between(tt_, 0, 1.05, where=pkx, color="#e34948", alpha=0.10, lw=0, step="post")
+ax.plot(tt_, pt.hi[i0:i1], color="#0b0b0b", ls=":", lw=1.3, label="stop level")
+ax.plot(tt_, pt.lo[i0:i1], color="#0b0b0b", ls="--", lw=1.3, label="start level")
+x_pk = tt_[np.argmax(pkx)]
+ax.plot([x_pk], [pt.stop_off], "o", color=COL["TRI"], ms=5)
+ax.plot([x_pk + 6], [pt.start_peak], "o", color=COL["TRI"], ms=5)
+ax.text(0.5, pt.stop_off + 0.03, "off-peak stop level = target before the peak", fontsize=7.3)
+ax.text(0.5, pt.start_off + 0.03, "off-peak start level", fontsize=7.3)
+ax.annotate("diagonal: start level\nconverges on the target", (x_pk - 3, 0.77), xytext=(1.0, 0.70), fontsize=7.3,
+            arrowprops=dict(arrowstyle="-", lw=0.6, color="#52514e"))
+ax.annotate("peak: stop level falls\nto the start level", (x_pk + 2.5, 0.13), xytext=(x_pk - 8.0, 0.12), fontsize=7.3,
+            arrowprops=dict(arrowstyle="-", lw=0.6, color="#52514e"))
+ax.set_xlim(0, tt_[-1]); ax.set_ylim(0, 1.12); ax.set_xticks(range(0, 25, 6))
+ax.set_xticklabels([f"{(23 + h) % 24:02d}:00" for h in range(0, 25, 6)])
+ax.set_xlabel("Monday 23:00 to Tuesday 23:00"); ax.set_ylabel("level (fraction of usable)")
+leg(ax, fontsize=7.3, loc="lower left", bbox_to_anchor=(0.0, 0.02)); ax.set_title("(a) thresholds (10-h diagonal)", loc="left")
+ax = axs[1]
+th_ = np.linspace(0, 3, 13); lvl_ = 0.38 - 0.05 * np.sin(th_ * 1.2) + 0.036 * th_
+T_end = 9.0
+x0, y0 = th_[-1], lvl_[-1]; rate = (lvl_[-1] - lvl_[-5]) / (th_[-1] - th_[-5])
+ax.plot([0, T_end], [0.30, 0.97], color="#0b0b0b", ls="--", lw=1.0, label="start level")
+ax.axhline(0.97, color="#0b0b0b", ls=":", lw=1.0)
+ax.plot(th_, lvl_, color=COL["TRI"], lw=1.6, label="measured level")
+ax.plot([x0, T_end], [y0, y0 + rate * (T_end - x0)], color=COL["TRI"], ls="--", lw=1.0, label="trend to period end")
+ax.plot([x0], [y0], "o", color=COL["TRI"], ms=4)
+ax.plot([T_end], [0.97], "o", color="#0b0b0b", ms=4); ax.text(T_end + 0.2, 0.90, "target", fontsize=7.3)
+ax.axvline(T_end, color="#52514e", lw=0.6)
+ax.text(3.4, 0.27, "level below the start level,\nbut the trend reaches the\ntarget: no unit is added", fontsize=7.0)
+ax.set_xlim(0, 10.8); ax.set_ylim(0.2, 1.3); ax.set_xlabel("hours into the period"); ax.set_ylabel("level (fraction)")
+ax.set_title("(b) consumption sense", loc="left"); leg(ax, fontsize=7, loc="upper left")
+fig.tight_layout(); save(fig, "figS3_tri_rules")
 
 SH = pd.DataFrame(shape_rows)
 fig, axs = plt.subplots(1, 4, figsize=(W, 2.4), sharey=True)
@@ -512,7 +583,7 @@ for ax, (fac, s_), l in zip(axs, SH.groupby("factor", sort=False), "abcd"):
         ax.set_xscale("log")
     ax.set_xlabel(xl[fac]); ax.set_title(f"({l})", loc="left")
 axs[0].set_ylabel("storage to avoid\npeak pumping (days)"); leg(axs[0], fontsize=7.5)
-fig.tight_layout(); save(fig, "figS4_shape_factors")
+fig.tight_layout(); save(fig, "figS5_shape_factors")
 
 fig, axs = plt.subplots(1, 2, figsize=(W, 2.9))
 ax = axs[0]
@@ -522,28 +593,28 @@ trows = []
 for ratio, s_ in rat.groupby("ratio"):
     o_ = s_[s_.method == "OPT"].groupby("RV").cost_adj.mean()
     pr = s_[s_.method == "PRL"].groupby("RV").cost_adj.mean()
-    tl = s_[s_.method == "TLC"].groupby("RV").cost_adj.mean()
+    tl = s_[s_.method == "TRI"].groupby("RV").cost_adj.mean()
     ax.plot(o_.index, (o_.iloc[0] - o_) / 1000, color=rcol[ratio], marker="o", ms=2.8, label=f"{ratio:g}")
     trows.append(dict(ratio=ratio, opt_saving_005_to_2=float(o_.iloc[0] - o_.iloc[-1]), RVpk=rv_pk(s_[s_.method == "OPT"]),
                       PRL_gap_RV03=float(pr.loc[0.3] / o_.loc[0.3] - 1) * 100, PRL_gap_RV015=float(pr.loc[0.15] / o_.loc[0.15] - 1) * 100,
-                      TLC_gap_RV03=float(tl.loc[0.3] / o_.loc[0.3] - 1) * 100))
+                      TRI_gap_RV03=float(tl.loc[0.3] / o_.loc[0.3] - 1) * 100))
 logx(ax); ax.set_ylabel("OPT weekly saving vs $R_V$ = 0.05 (10³ NIS)")
 ax.set_ylim(-0.1, 3.5); leg(ax, title="peak/off-peak price ratio", ncol=3, fontsize=7.5, title_fontsize=7.5, loc="upper left"); ax.set_title("(a) tariff spread", loc="left")
 KEY["tariff_ratio"] = trows
 seas = FT[FT.tariff_case.isin(["summer", "winter", "transition"])]
 ann = {}
-for m in ["OPT", "PRL", "TLC", "SLC"]:
+for m in ["OPT", "PRL", "TRI", "LC"]:
     tot = 0
     for sname, w in SEASON_WEEKS.items():
         tot = tot + seas[(seas.tariff_case == sname) & (seas.method == m)].groupby("RV").cost_adj.mean() * w
     ann[m] = tot
 ANN = pd.DataFrame(ann)
 ax = axs[1]
-for m in ["SLC", "TLC", "PRL", "OPT"]:
+for m in ["LC", "TRI", "PRL", "OPT"]:
     ax.plot(ANN.index, ANN[m] / 1e3, color=COL[m], ls=LS[m], marker=MK[m], ms=3.2, label=LAB[m])
-logx(ax); ax.set_ylabel("annual energy cost (10³ NIS)"); ax.set_ylim(155, 262); leg(ax, ncol=2, loc="upper left", fontsize=7.5)
+logx(ax); ax.set_ylabel("annual energy cost (10³ NIS)"); ax.set_yscale("log"); ax.set_yticks([150, 200, 300, 400]); ax.set_yticklabels(["150", "200", "300", "400"]); ax.minorticks_off(); leg(ax, ncol=2, loc="center right", fontsize=7.5)
 ax.set_title("(b) annual cost, three seasons", loc="left")
-fig.tight_layout(); save(fig, "figS5_tariff")
+fig.tight_layout(); save(fig, "figS4_tariff")
 mva = -np.diff(ANN.OPT.values) / (np.diff(ANN.index.values) * 24 * QBAR_BASE)
 KEY["annual"] = dict(cost=ANN.round(0).to_dict(),
                      marginal=dict(zip([f"{a:.3f}-{b:.3f}" for a, b in zip(ANN.index[:-1], ANN.index[1:])], mva.round(2))))
@@ -553,19 +624,19 @@ severity(FT, "tariff")
 
 fig, axs = plt.subplots(1, 2, figsize=(W, 2.8))
 ax = axs[0]
-for m in ["LC", "SLC", "TLC", "PRL", "MPC15", "OPT"]:
+for m in ["LC", "TRI", "PRL", "MPC15", "OPT"]:
     ax.plot(hg.index, hg[m] / 1000, color=COL[m], ls=LS[m], marker=MK[m], ms=3.5, label=LAB[m])
 ax.set_xlabel("$R_V$ (days)"); ax.set_ylabel("EPANET weekly cost (10³ NIS)"); ax.set_ylim(3.3, 9.0); leg(ax, fontsize=7.5, ncol=2, loc="upper left")
 ax.set_title("(a) EPANET cost vs storage", loc="left")
 ax = axs[1]
-s_ = agg[agg.method.isin(["LC", "MPC", "MPC15", "OPT1h", "PRL", "PRL_on1_off1", "PRLflow"])]
+s_ = agg[agg.method.isin(["LC", "MPC", "MPC15", "OPT1h", "PRL", "PRLbasic", "PRLflow"])]
 gl = gapB
 for m, c, ls_ in [("LC", "#898781", ":"), ("MPC", "#1baf7a", ":"), ("MPC15", "#1baf7a", "--"), ("OPT1h", "#2a78d6", "--"),
-                  ("PRLflow", "#eb6834", ":"), ("PRL_on1_off1", "#eb6834", "-.")]:
+                  ("PRLflow", "#eb6834", ":"), ("PRLbasic", "#eb6834", "-.")]:
     if m in gl:
         ax.plot(gl.index, gl[m], color=c, ls=ls_, marker="o", ms=2.5,
                 label={"LC": "simple level", "MPC": "MPC, hourly", "MPC15": "MPC, 15 min", "OPT1h": "OPT, hourly decisions",
-                       "PRLflow": "PRL with flow meter", "PRL_on1_off1": "PRL, 1 h min run/stop"}[m])
+                       "PRLflow": "PRL with flow meter", "PRLbasic": "PRL, basic switching"}[m])
 logx(ax); gap_axis(ax, 3000); ax.set_ylabel("cost above OPT (%)"); leg(ax, fontsize=7, ncol=2, loc="upper left", columnspacing=0.6, handlelength=1.8)
 ax.set_title("(b) variants, base residential", loc="left")
 fig.tight_layout(); save(fig, "figS6_variants_epanet")
@@ -576,9 +647,31 @@ cmp_ = []
 for (p, RVx), r_ in mo.iterrows():
     w = CA[(CA.profile == p) & (CA.method == "OPT") & (CA.RV == RVx)].cost_adj.mean()
     cmp_.append(dict(profile=p, RV=RVx, diff_pct=(r_.OPT / w - 1) * 100, PRL_gap=(r_.PRL / r_.OPT - 1) * 100,
-                     MPC_gap=(r_.MPC15 / r_.OPT - 1) * 100, TLC_gap=(r_.TLC / r_.OPT - 1) * 100))
+                     MPC_gap=(r_.MPC15 / r_.OPT - 1) * 100, TRI_gap=(r_["TRI"] / r_.OPT - 1) * 100))
 KEY["month"] = pd.DataFrame(cmp_).round(2).to_dict(orient="records")
 severity(GMo, "month")
+
+
+# starts: lead-pump cycles vs added pumps, and starts in peak hours (one realisation)
+sb = {}
+for pname, P in [("base", BASE_RESIDENTIAL), ("commercial", ARCHETYPES["Commercial / offices"])]:
+    patx = weekly_profile(P, QBAR_BASE)
+    for RVx in [0.05, 0.1, 0.2, 0.3]:
+        scx = make_scenario(realisation(patx, 0.05, 0), RVx)
+        for m in ["PRL", "TRI", "OPT"]:
+            r, tr = simulate(scx, make_policy(m, pattern=patx), method=m, record=True)
+            k = np.asarray(tr["k"]); kp = np.r_[0, k[:-1]]
+            inc = np.maximum(k - kp, 0); lead = int(((kp == 0) & (k > 0)).sum())
+            sb[f"{pname}|{RVx}|{m}"] = dict(starts=int(inc.sum()), lead=lead, added=int(inc.sum()) - lead,
+                                             peak_hour=int(inc[TS.is_peak[:len(k)]].sum()))
+KEY["starts_breakdown"] = sb
+
+# PRL switching rules and TRI features/settings (stage G, parts f and g)
+for fname, key in [("G_switching.csv", "switching"), ("G_tri.csv", "tri")]:
+    gg = gaps(pd.read_csv(R + fname))
+    KEY[key] = gg[gg.method != "OPT"].groupby("method").agg(
+        gap_med=("gap", "median"), gap_p90=("gap", lambda x: x.quantile(.9)), starts=("pump_starts", "median"),
+        starts_mean=("pump_starts", "mean"), level=("mean_level_frac", "mean"), fail=("fail", "mean")).round(3).to_dict(orient="index")
 
 json.dump(KEY, open(R + "key_numbers.json", "w"), indent=1, default=float)
 print("done")
