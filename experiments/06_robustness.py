@@ -70,6 +70,7 @@ def main():
               "TRI_run0", "TRI_basic"]
         ms += [f"TRI_so{x}" for x in [0.2, 0.4]] + [f"TRI_rf{x}" for x in [2, 4]] + [f"TRI_sp{x}" for x in [0.1, 0.4]]
         ms += [f"TRI_du{x}" for x in [0.25, 1]] + [f"TRI_cr{x}" for x in [0.3, 1]]
+        ms += ["TRI_dl0.02", "TRI_dlh0.02"]                    # delays as a level change
         cases = [dict(profile=p, params=ARCHETYPES[p], Qbar=QBAR_BASE, RV=RV, seed=r, methods=ms)
                  for p in PROFILES for RV in RVS for r in range(3)]
         run_grid(cases, "results/G_tri.csv", processes=procs(), chunks=4)

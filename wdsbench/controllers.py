@@ -196,7 +196,7 @@ class TriangleControl(MinRunMixin, Policy):
                  start_peak=0.05, stop_peak=0.20, delay_up_h=0.5, delay_down_h=0.25,
                  sense=True, sense_h=1.0, sense_min_h=0.5, crit_rate=0.5, crit_delay_h=0.25,
                  pre_peak_h=0.5, transitions=True, diagonals=True, ramp_units=1, min_run_h=2.0,
-                 max_units_peak=1, max_units_off=None, crit_override=True):
+                 max_units_peak=1, max_units_off=None, crit_override=True, delay_level=None, delay_hybrid=False):
         self.stop_off, self.start_off = stop_off, start_off
         self.ramp_factor, self.ramp_h, self.ramp_max_h = ramp_factor, ramp_h, ramp_max_h
         self.start_peak, self.stop_peak = start_peak, stop_peak
@@ -211,6 +211,8 @@ class TriangleControl(MinRunMixin, Policy):
         self.ramp_units, self.min_run_h = ramp_units, min_run_h
         self.max_units_peak, self.max_units_off = max_units_peak, max_units_off
         self.crit_override = crit_override
+        self.delay_level = delay_level          # optional: delays as a level change (fraction of V_u)
+        self.delay_hybrid = delay_hybrid        # with delay_level: level change or time, whichever first
 
     def reset(self, scn):
         super().reset(scn)
@@ -221,6 +223,7 @@ class TriangleControl(MinRunMixin, Policy):
         self._init_min_run(self.min_run_h, len(self.Q))
         pk = np.asarray(scn.tariff.is_peak, bool)
         self.pk = pk
+        self.lv_chg = None
         n = len(pk)
         a, b = period_geometry(pk)
         self.t_end = (b - np.arange(n)) * DT_H                 # hours to the end of the period
@@ -283,13 +286,14 @@ class TriangleControl(MinRunMixin, Policy):
             cap = self.nmax[s_] if (peak or lv < self.start_off) else min(self.nmax[s_], self.ramp_units)
             nxt = (s_ + int(round(self.t_end[s_] / DT_H))) % len(self.pk)     # first step of the next period
             near = self.transitions and np.isfinite(self.t_end[s_]) and self.t_end[s_] <= self.pre_peak_h
-            if lv < lo and self.N < cap and self.t_chg >= self.delay_up:
+            up_ok, down_ok = self._delays_passed(lv)
+            if lv < lo and self.N < cap and up_ok:
                 skip = pred is not None and pred >= tgt and lv > self.start_peak
                 if near and (self.N + 1 > self.nmax[nxt] or lv > self.hi[nxt]):
                     skip = True                       # the next period would stop it at once
                 if not skip:
                     self.N += 1
-            elif lv > hi and self.N > 0 and self.t_chg >= self.delay_down:
+            elif lv > hi and self.N > 0 and down_ok:
                 if not (pred is not None and pred < tgt and lv < self.stop_off):
                     self.N -= 1
             elif (self.crit_rate is not None and not peak and vc is not None and vc < -self.crit_rate
@@ -303,8 +307,22 @@ class TriangleControl(MinRunMixin, Policy):
         k = self._apply_min_run(self.N, V, D, s)
         if k != N0:
             self.t_chg = 0
+            self.lv_chg = lv
         self.N = k
         return k
+
+    def _delays_passed(self, lv):
+        """Delay between unit changes, as time (default) or, if ``delay_level`` is set, as the
+        level change since the last change of N: a further start waits until the level has
+        fallen ``delay_level`` * V_u, a further stop until it has risen as much."""
+        if self.delay_level is None:
+            return self.t_chg >= self.delay_up, self.t_chg >= self.delay_down
+        if self.lv_chg is None or self.t_chg < 1:
+            return self.t_chg >= 1, self.t_chg >= 1
+        up, down = self.lv_chg - lv >= self.delay_level, lv - self.lv_chg >= self.delay_level
+        if self.delay_hybrid:                   # whichever comes first: level change or time
+            up, down = up or self.t_chg >= self.delay_up, down or self.t_chg >= self.delay_down
+        return up, down
 
 
 # ---------------------------------------------------------------------------

@@ -32,7 +32,7 @@ def make_policy(m: str, seed: int = 0, pattern=None, pattern_obs=None):
                             nocap (feature removed), basic (all removed), so{x} off-peak start level,
                             st{x} off-peak stop level, sp{x} peak stop level at the window start,
                             np{x} peak start level, rf{x} diagonal factor, rh{h} diagonal length (h),
-                            rm{h} longest diagonal, du{h}/dd{h} delays up/down, cr{x} critical rate,
+                            rm{h} longest diagonal, du{h}/dd{h} delays up/down, dl{x} delays as level change, dlh{x} level or time, cr{x} critical rate,
                             run{h} lead-pump minimum run, mp{n} maximum units in a peak window (mpK = all)
     PRL                     Peak-Ready Level rule, level sensor + clock (expected demand from the pattern)
     PRLflow                 PRL using a measured outflow instead of the pattern
@@ -87,6 +87,10 @@ def make_policy(m: str, seed: int = 0, pattern=None, pattern_obs=None):
                 kw["ramp_max_h"] = float(part[2:])
             elif part.startswith("rh"):
                 kw["ramp_h"] = float(part[2:])
+            elif part.startswith("dlh"):
+                kw["delay_level"], kw["delay_hybrid"] = float(part[3:]), True
+            elif part.startswith("dl"):
+                kw["delay_level"] = float(part[2:])
             elif part.startswith("du"):
                 kw["delay_up_h"] = float(part[2:])
             elif part.startswith("dd"):
