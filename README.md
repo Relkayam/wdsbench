@@ -3,7 +3,7 @@
 Code and data for: Elkayam R, Gendalman Y. *Demand-Shape-Based Storage Sizing and Two Level-Control
 Rules for Pumping under Time-of-Use Tariffs* (submitted to Water Resources Management).
 
-Repository: https://github.com/Relkayam/[repository-name]   <!-- to be completed -->
+Repository: https://github.com/Relkayam/wdsbench
 
 ## What is in here
 * **SGD demand description** – skewed Gaussian decomposition of hourly demand (Elkayam 2026,
