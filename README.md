@@ -116,4 +116,10 @@ apply_to_your_system.py, tri_epanet.py, prl_epanet.py   tools for utilities
 * No utility data are used.
 
 ## Licence and citation
-[Licence to be chosen, e.g. MIT.] If you use the code, please cite the paper above.
+
+This code is dual-licensed:
+
+* **Open Source:** Licensed under the [GNU Affero General Public License v3.0 (AGPLv3)](https://www.gnu.org/licenses/agpl-3.0.html). You are free to use, modify, and share it in open-source projects, provided that any derivative work—including network/cloud deployments—is also made available under the same licence.
+* **Commercial:** For use in closed-source, proprietary software or commercial products without AGPLv3 obligations, please contact the author to arrange a commercial licence.
+
+If you use this code, please cite the paper above.
