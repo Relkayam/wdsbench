@@ -9,7 +9,7 @@ Every policy has two methods:
 
   LC     simple level control: all pumps start at a low level and stop at the top
          (the on/off switching of the EPANET Net1 example network).
-  TRI    triangle control with converging thresholds (this study, after Y. Gendalman): start
+  TRI    triangle control with converging thresholds (this study, after I. Gendalman): start
          and stop levels that change within each tariff period and converge on the level wanted
          at its end; pumps added and removed one at a time with delays, a trend check
          ("consumption sense") and a critical-rate trigger. Needs no demand forecast.
@@ -91,7 +91,7 @@ class MinRunMixin:
     running for at least `min_run` steps, unless the tank would overfill. Lag pumps follow
     their own rule (optionally a minimum run `min_run_lag`; default none): holding a second or
     third pump on costs energy, since specific energy rises with each pump, and saved few starts
-    in the tests (Online Resource 1, Table S7). The rule applies in off-peak hours; in peak hours
+    in the tests (Supplementary Information, Table S7). The rule applies in off-peak hours; in peak hours
     the peak lock-out (and each rule's own rescue logic) has priority, because holding a pump on
     at the peak price costs far more than a start."""
 
@@ -138,7 +138,7 @@ def period_geometry(is_peak):
 
 class TriangleControl(MinRunMixin, Policy):
     """Triangle control with converging thresholds (TRI): our formalisation of the rule set that
-    Y. Gendalman designed for reservoirs that command their supply stations ("automatic
+    I. Gendalman designed for reservoirs that command their supply stations ("automatic
     diagonals regime").
 
     TRI needs no demand forecast: only the measured level, its recent rate of change, a clock
@@ -180,7 +180,7 @@ class TriangleControl(MinRunMixin, Policy):
     Safety: units are shed at once if the tank would overfill (measured outflow); the lead pump,
       once started off-peak, runs at least `min_run_h` hours (MinRunMixin, as in PRL).
 
-    Feature switches for the ablation in Online Resource 1: diagonals=False (constant thresholds),
+    Feature switches for the ablation in Supplementary Information: diagonals=False (constant thresholds),
     sense=False, delay_up_h = delay_down_h = 0 (no staging delays), crit_rate=None (or
     crit_override=False: critical rate only off-peak, within the other limits),
     transitions=False, ramp_units=K (no limit on the diagonal).
@@ -188,7 +188,7 @@ class TriangleControl(MinRunMixin, Policy):
     In the field the reservoir controller broadcasts N to all stations that supply it. Each
     station controller compares N with its own fixed rank in the switching order: a running
     station whose rank is above N stops, a stopped station whose rank is N or less starts. SCADA
-    supervises and sets parameters but is not in the decision loop (Online Resource 1, S3.6).
+    supervises and sets parameters but is not in the decision loop (Supplementary Information, S3.6).
     """
     name = "TRI"
 
@@ -392,7 +392,7 @@ class PeakReadyLevel(MinRunMixin, Policy):
 
     The switching features can be turned off one by one (min_run_h=0, band=0.25, lag_sag=0,
     ready_frac=None, rescue_to_curve=False, full_stop=False); with all of them off the rule is
-    the basic PRL of the first draft ("PRLbasic"), kept for the ablation in Online Resource 1.
+    the basic PRL of the first draft ("PRLbasic"), kept for the ablation in Supplementary Information.
     All levels are fractions of usable storage; `margin` inflates expected peak-window demand.
     """
     name = "PRL"

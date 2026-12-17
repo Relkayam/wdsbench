@@ -475,7 +475,7 @@ KEY["epanet"] = dict(n=int(len(H)), mae=float(H.rel_err.abs().mean()), max=float
                      pmin=float(H.min_pressure_m.min()),
                      gap_epanet={m: float(((hg[m] / hg.OPT) - 1).mean() * 100) for m in hg.columns})
 
-# ================================================================ Online Resource figures
+# ================================================================ Supplementary Information figures
 fig, axs = plt.subplots(2, 3, figsize=(W, 4.3))
 panels = [("amplitude", "(a) peak amplitude factor"), ("timing", "(b) evening-peak shift (h)"),
           ("spread", "(c) spread factor"), ("skewness", "(d) skewness α")]
@@ -533,7 +533,7 @@ for ax, m in zip(axs, ["LC", "TRI", "PRL", "MPC15", "OPT"]):
 axs[-1].set_xlabel("hour of week (Sunday 00:00 = 0)"); axs[-1].set_xticks(range(0, 169, 24))
 fig.tight_layout(); save(fig, "figS7_example_week")
 
-# TRI rule schematic (Online Resource 1)
+# TRI rule schematic (Supplementary Information)
 fig, axs = plt.subplots(1, 2, figsize=(W, 2.8), gridspec_kw=dict(width_ratios=[1.5, 1]))
 ax = axs[0]
 scx = make_scenario(pat, 0.3)

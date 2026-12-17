@@ -17,7 +17,7 @@ What it does
 Without --inp it runs on the bundled example network (examples/example_network.inp: a station
 of three pumps filling an elevated tank that supplies a small residential zone), so
 
- python prl_epanet.py
+  python prl_epanet.py
 
 works out of the box. For your own network:
 

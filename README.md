@@ -1,6 +1,6 @@
 # Demand-shape-based storage sizing and two level-control rules for pumping
 
-Code and data for: Elkayam R, Gendalman Y. *Demand-Shape-Based Storage Sizing and Two Level-Control
+Code and data for: Elkayam R, Gendalman I. *Demand-Shape-Based Storage Sizing and Two Level-Control
 Rules for Pumping under Time-of-Use Tariffs* (submitted to Water Resources Management).
 
 Repository: https://github.com/Relkayam/wdsbench
@@ -12,7 +12,7 @@ Repository: https://github.com/Relkayam/wdsbench
   SGD parameters (`storage_theory.analytic_peak_volumes`), and the sequent-peak storage S* for stations
   with limited capacity (`storage_theory.sequent_peak`).
 * **TRI – triangle control with converging thresholds** (`controllers.TriangleControl`), a forecast-free
-  rule formalised from the practical rule set of Y. Gendalman. Start and stop levels change within each
+  rule formalised from the practical rule set of I. Gendalman. Start and stop levels change within each
   tariff period and converge on the level wanted at its end (full when a peak window opens, low when it
   closes). Pumps are added and removed one at a time with delays, after a check of the measured level
   trend ("consumption sense"); a fast fall of the level adds a pump earlier; each tariff period has its
@@ -81,7 +81,7 @@ python run_all.py --from 08    # figures and key numbers only
 ```
 Stages: 00 verification, 01 storage sweep, 02 demand shape, 03 real patterns, 04 pumping capacity,
 05 tariff, 06 robustness and settings, 07 EPANET, 08 analysis (figures, key numbers), 09 graphical
-abstract, 10 EPANET example (Online Resource 1, Section S5). Figures are written as PNG, PDF and TIFF
+abstract, 10 EPANET example (Supplementary Information, Section S5). Figures are written as PNG, PDF and TIFF
 (600 dpi, for submission). Every number quoted in the paper is in `results/key_numbers.json`.
 Tests: `python -m pytest tests`.
 
@@ -116,10 +116,5 @@ apply_to_your_system.py, tri_epanet.py, prl_epanet.py   tools for utilities
 * No utility data are used.
 
 ## Licence and citation
-
-This code is dual-licensed:
-
-* **Open Source:** Licensed under the [GNU Affero General Public License v3.0 (AGPLv3)](https://www.gnu.org/licenses/agpl-3.0.html). You are free to use, modify, and share it in open-source projects, provided that any derivative work—including network/cloud deployments—is also made available under the same licence.
-* **Commercial:** For use in closed-source, proprietary software or commercial products without AGPLv3 obligations, please contact the author to arrange a commercial licence.
-
-If you use this code, please cite the paper above.
+MIT licence (`LICENSE`). The bundled SGD function keeps its own MIT licence (`data/SGD_LICENSE.txt`).
+If you use this code, please cite the paper above (see also `CITATION.cff`).

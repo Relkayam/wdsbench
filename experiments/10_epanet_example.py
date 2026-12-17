@@ -1,4 +1,4 @@
-"""Example for Online Resource 1, Section S5: TRI and PRL in the bundled EPANET example network
+"""Example for Supplementary Information, Section S5: TRI and PRL in the bundled EPANET example network
 (examples/example_network.inp), compared with the network's own level controls."""
 import os
 import shutil

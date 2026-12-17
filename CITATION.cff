@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the paper below."
+title: "wdsbench: demand-shape-based storage sizing and two level-control rules for pumping"
+authors:
+  - family-names: Elkayam
+    given-names: Roy
+  - family-names: Gendalman
+    given-names: Itzhak
+license: MIT
+repository-code: "https://github.com/Relkayam/wdsbench"
+preferred-citation:
+  type: article
+  title: "Demand-Shape-Based Storage Sizing and Two Level-Control Rules for Pumping under Time-of-Use Tariffs"
+  authors:
+    - family-names: Elkayam
+      given-names: Roy
+    - family-names: Gendalman
+      given-names: Itzhak
+  journal: "Water Resources Management (submitted)"
+  year: 2026
